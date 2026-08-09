@@ -20,6 +20,11 @@ Simulation/*.gif
 position_capture.png
 *.mp4
 
+# Sorties de tools/ : figures de diagnostic et exports CSV du planificateur,
+# regenerables par `python tools/plot_timing.py` et `delta plan --csv`.
+figures/
+*.csv
+
 # Viewer — dependance deposee, pas du code source du projet
 viewer/vendor/
 
