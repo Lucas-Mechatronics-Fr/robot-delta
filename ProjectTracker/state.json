@@ -1,0 +1,177 @@
+{
+  "project": "Robot Delta",
+  "updated": "2026-08-08",
+  "goal": "Robot delta 3 axes fonctionnel, piloté depuis la simulation, capable d'un cycle pick-and-place.",
+  "phases": [
+    {
+      "id": "kinematics",
+      "name": "Cinématique & simulation",
+      "track": "critical",
+      "tasks": [
+        { "num": "1.1", "status": "done", "text": "Modèle cinématique direct/inverse (Python)", "doc": "1.1-cinematique-directe-inverse.md" },
+        { "num": "1.2", "status": "done", "text": "Modèle cinématique direct/inverse (viewer interactif JS, rendu 3D maison)", "doc": "1.2-viewer-interactif-3d.md" },
+        { "num": "1.3", "status": "done", "text": "Vérification d'atteignabilité de l'espace de travail", "doc": "1.3-atteignabilite-espace-travail.md" },
+        { "num": "1.4", "status": "done", "text": "Animation de trajectoire circulaire (GIF)", "doc": "1.4-animation-trajectoire-circulaire.md" },
+        { "num": "1.5", "status": "done", "text": "Animation de trajectoire par points de passage (GIF)", "doc": "1.5-animation-trajectoire-points.md" },
+        { "num": "1.6", "status": "done", "text": "Validation des marges d'angles moteurs (-20° / +90°)", "doc": "1.6-marges-angles-moteurs.md" },
+        { "num": "1.7", "status": "todo", "text": "Profil temporel de vitesse/accélération sur trajectoire, borné par Vmax = 50 RPM sortie", "note": "La simulation anime les trajectoires sans contrainte cinématique réelle. Tant qu'un profil temporel réalisable n'existe pas, l'export vers le firmware (phase 8) produira des consignes inexécutables." },
+        { "num": "1.8", "status": "todo", "next": true, "text": "Bilan de couple statique et dynamique par axe (gravité + inertie plateau + charge utile)", "note": "Étape manquante et bloquante : c'est elle qui valide définitivement NEMA17 + réduction 10.45:1 pour le robot complet, et non plus pour le banc à vide. Le résultat fixe la longueur de bras admissible et la charge utile, donc conditionne toute la CAO (phase 4)." }
+      ]
+    },
+    {
+      "id": "specs",
+      "name": "Specs machine & architecture système",
+      "track": "critical",
+      "tasks": [
+        { "num": "2.1", "status": "todo", "next": true, "text": "Figer le cahier des charges : course XY/Z, charge utile, précision cible, cadence", "note": "Rien n'est écrit aujourd'hui. Sans ces 4 chiffres, aucun arbitrage de conception n'est décidable et la précision visée en phase 11 est invérifiable. Méthode actée 2026-08-08 (Q8 architecture) : partir du couple utilisable des moteurs (1.8) pour en déduire la charge utile, puis le reach acceptable — pas l'inverse." },
+        { "num": "2.2", "status": "todo", "next": true, "text": "Figer les paramètres géométriques : rayon base, rayon plateau, longueur bras, longueur avant-bras", "note": "Découle de 1.3 (atteignabilité) et de 1.8 (couple). Ces 4 cotes sont l'entrée directe de la CAO — les figer avant de dessiner évite de reprendre les pièces." },
+        { "num": "2.3", "status": "todo", "text": "Budget de broches Arduino Uno + CNC Shield V3 pour la machine complète", "note": "Conflit déjà identifiable : D2-D7 pris par les 3 axes, D8 par EN, D9/D10/D11 par les fins de course, A4/A5 par l'encodeur. Il ne reste que le bloc D12/D13/A0-A3, filtré RC — inutilisable pour un servo de pince. À trancher avant la phase 10, pas pendant." },
+        { "num": "2.4", "status": "todo", "text": "Budget CPU / RAM de l'Uno pour 3 axes coordonnés", "note": "Mesurer la fréquence de pas soutenable à 3 axes, dimensionner le buffer de segments dans 2 Ko de RAM, chiffrer la marge restante pour l'ISR encodeur. Détermine si la phase 12 (boucle fermée) est réaliste sur cette plateforme ou impose un changement de MCU." },
+        { "num": "2.5", "status": "todo", "text": "Bilan de puissance et dimensionnement de l'alimentation (3 moteurs + effecteur)", "note": "3 x 1.0 A/phase en courant permanent (le delta tient le plateau contre la gravité à l'arrêt), plus l'électro-aimant Grove retenu en Q5 (10.1). Mesure au banc sur 1 moteur : ~0,2-0,3 A DC, en écart avec l'estimation ci-dessus (4-6 A pour 3) — à trancher avant de choisir le contact de l'arrêt d'urgence (6.3). Alimentation en stock : 5 A." },
+        { "num": "2.6", "status": "done", "text": "Acter la stratégie de commande : boucle ouverte en v1, boucle fermée reportée en v2", "doc": "2.6-strategie-boucle-ouverte.md", "note": "Décision 2026-08-08 : la v1 est en boucle ouverte. L'encodeur AS5147U du banc reste un instrument de mesure et de validation, pas un organe d'asservissement. Les encodeurs supplémentaires ne sont pas commandés — voir phase 12." }
+      ]
+    },
+    {
+      "id": "bench_1axis",
+      "name": "Banc de test 1 axe (méca, câblage, firmware)",
+      "track": "parallel",
+      "tasks": [
+        { "num": "3.1", "status": "done", "text": "Pinout CNC Shield V3 documenté (axes X/Y/Z/A, STEP/DIR)", "doc": "3.1-pinout-cnc-shield.md" },
+        { "num": "3.2", "status": "done", "text": "Cartographie fins de course + Abort/Hold/Resume/E-Stop", "doc": "3.2-fins-de-course-abort-hold-resume.md" },
+        { "num": "3.3", "status": "done", "text": "Câblage banc de test 1 axe (NEMA17 + réduction courroie 11→115 dents)", "doc": "3.3-cablage-banc-test-1-axe.md" },
+        { "num": "3.4", "status": "done", "text": "Rampe vitesse/accélération trapézoïdale sans sqrt par pas (algo Austin/Eiderman)", "doc": "3.4-rampe-vitesse-acceleration.md" },
+        { "num": "3.5", "status": "done", "text": "Lecture quadrature encodeur AS5147U par interruption (PCINT0, décodage X4)", "doc": "3.5-lecture-quadrature-encodeur.md" },
+        { "num": "3.6", "status": "done", "text": "Root cause de la sortie A/B quasi muette au banc", "doc": "3.6-signal-encodeur-muet-root-cause.md", "note": "Identifié 2026-08-06 : ce n'était pas le capteur. Le filtrage RC du bloc Abort/Hold/Resume du CNC Shield V3 (où étaient câblés D12/D13) écrasait le signal quadrature." },
+        { "num": "3.7", "status": "done", "text": "Diagnostic de la sortie PWM de l'AS5147U", "doc": "3.7-diagnostic-pwm-as5147u.md", "note": "Pièce imprimée (alignement + air gap) validée 2026-08-06. La broche I sort une impulsion d'Index (1x/tour, ~1.6 ms), pas un PWM continu — sans conséquence : capteur vivant et aimant correct confirmés par les tests A/B/I directs." },
+        { "num": "3.8", "status": "done", "text": "Revalidation de l'encodeur via des broches du CNC Shield (hors bloc filtré)", "doc": "3.8-encodeur-cnc-shield.md", "note": "Validé 2026-08-07 : A/B sur A4/A5 (tête I2C du shield) donne une position angulaire cohérente avec le mouvement réel de l'arbre. Le faux négatif initial venait d'un mix-up de sketch flashé, pas du câblage. test_vitesse_accel_encodeur_delta migré sur A4/A5." },
+        { "num": "3.9", "status": "done", "text": "Valider l'absence de perte de pas à la vitesse max", "doc": "3.9-vitesse-max-encodeur.md", "note": "Validé 2026-08-07. Décrochage moteur réel (perte de synchronisme) à ~57 RPM sortie en 1/16 ; augmenter le courant ne déplace pas le seuil. Meilleur point : 1/8 micropas → ~61 RPM sortie, limite dure. Décision projet : Vmax de fonctionnement fixée à 50 RPM sortie, Vref 0.8 V / 1.0 A par phase." },
+        { "num": "3.10", "status": "todo", "next": true, "text": "Valider le signe de comptage de l'encodeur (ENCODER_DIR_SIGN)", "note": "Petite tâche, mais elle conditionne toute corrélation commande/mesure : un signe faux inverse silencieusement l'erreur de position." },
+        { "num": "3.11", "status": "todo", "next": true, "text": "Corrélation position commandée / position mesurée sous charge moteur", "note": "Utiliser test_vitesse_accel_encodeur_delta (commande 'p', rapport par tour). Clôture la validation du banc et fournit la référence d'erreur à laquelle comparer la machine complète en phase 11." },
+        { "num": "3.12", "status": "todo", "text": "Caractériser l'accélération max réelle avant décrochage", "note": "Étape oubliée : 3.9 n'a balayé que la vitesse. L'accélération est l'autre limite de décrochage et c'est elle qui fixe la cadence atteignable du pick-and-place (2.1)." },
+        { "num": "3.13", "status": "todo", "text": "Mesurer le couple de maintien et l'échauffement du driver en charge statique", "note": "Étape oubliée, spécifique au delta : à l'arrêt les 3 moteurs tiennent le plateau contre la gravité, courant permanent. Si l'échauffement est rédhibitoire, la réponse est mécanique (réduction plus grande, frein, contrepoids) — donc à savoir avant la CAO." },
+        { "num": "3.14", "status": "todo", "text": "Reconception du support d'encodeur pour une meilleure position sur la poulie", "note": "Itération sur la pièce imprimée validée en 3.7 (alignement / air gap), pour un montage plus propre." },
+        { "num": "3.15", "status": "todo", "text": "Réglage de tension de courroie par deux galets roulants", "note": "À valider ici au banc : la solution retenue sera répliquée à l'identique sur les 3 axes en 4.2." },
+        { "num": "3.16", "status": "todo", "text": "Vérifier / configurer le bit OTP UVW_ABI du capteur", "note": "Priorité basse. Preuve indirecte (A/B/I actifs et cohérents) que le capteur est déjà en mode ABI. À faire seulement si un souci de configuration réapparaît." }
+      ]
+    },
+    {
+      "id": "mech_design",
+      "name": "Conception mécanique (CAO)",
+      "track": "critical",
+      "tasks": [
+        { "num": "4.1", "status": "todo", "text": "Choisir la liaison des avant-bras : rotules à billes vissées vs rotules magnétiques + rappel élastique", "note": "Décision structurante et première du bloc : elle fixe le jeu mécanique (donc la précision de 2.1), le coût, et surtout le délai d'approvisionnement. À trancher tôt pour lancer 4.8." },
+        { "num": "4.2", "status": "todo", "next": true, "text": "CAO du module d'axe réplicable x3 : moteur + réduction 11→115 + tension courroie + bras", "note": "Reprend la solution mécanique validée au banc (3.14 / 3.15) au lieu de la réinventer. Ordre décidé 2026-08-08 (Q7 architecture) : dessiner et exporter un seul bras sous Onshape (GLTF direct) pour valider le pipeline viewer avant de dupliquer ×3." },
+        { "num": "4.3", "status": "todo", "text": "CAO du châssis porteur (triangle supérieur + colonnes) et validation de sa rigidité", "note": "Un delta est suspendu : le châssis reprend les efforts des 3 bras. Sa flexion se traduit directement en erreur de position au plateau." },
+        { "num": "4.4", "status": "todo", "text": "CAO des bras et avant-bras (parallélogrammes) aux longueurs figées en 2.2" },
+        { "num": "4.5", "status": "todo", "text": "CAO du plateau mobile avec interface de fixation d'effecteur", "note": "Prévoir l'interface dès maintenant, même si la pince n'est réalisée qu'en phase 10 : la reprendre après coup impose de redémonter." },
+        { "num": "4.6", "status": "todo", "text": "Intégration des butées et fins de course mécaniques pour le homing (3 axes)", "note": "Étape oubliée : le homing (7.5) exige une butée répétable par axe. Elle se conçoit avec le châssis, pas après la fabrication." },
+        { "num": "4.7", "status": "todo", "text": "Revue d'assemblage CAO : collisions, débattement -20°/+90°, espace de travail réellement atteint", "note": "Dernier filet avant de dépenser du filament et des pièces : vérifier en CAO que les limites articulaires de 1.6 sont physiquement atteignables sans interférence. Inclut aussi (Q7) : export par pièce mobile sous Onshape, GLTF direct, origine sur chaque axe de rotation, visserie exclue." },
+        { "num": "4.8", "status": "todo", "text": "BOM complet et passage des commandes (rotules, roulements, courroies, poulies, profilés, visserie)", "note": "Moteurs, drivers et alimentation sont déjà en stock. Le reste est à commander et constitue le chemin critique côté délais — à lancer dès 4.1 tranché, sans attendre la fin de la CAO." }
+      ]
+    },
+    {
+      "id": "fabrication",
+      "name": "Fabrication & assemblage",
+      "track": "critical",
+      "tasks": [
+        { "num": "5.1", "status": "todo", "text": "Impression 3D / usinage des pièces" },
+        { "num": "5.2", "status": "todo", "text": "Assemblage du châssis porteur" },
+        { "num": "5.3", "status": "todo", "text": "Assemblage des 3 modules d'axe et alignement des poulies" },
+        { "num": "5.4", "status": "todo", "text": "Montage des bras, avant-bras et plateau mobile" },
+        { "num": "5.5", "status": "todo", "text": "Vérification manuelle hors tension : débattement, jeu aux rotules, absence de collision", "note": "Dernier point de contrôle avant toute mise sous tension. Un défaut trouvé ici coûte un démontage ; trouvé en 9.1, il casse une pièce." }
+      ]
+    },
+    {
+      "id": "electronics_machine",
+      "name": "Électronique machine & sécurité",
+      "track": "critical",
+      "tasks": [
+        { "num": "6.1", "status": "todo", "text": "Câblage des 3 drivers X/Y/Z et réglage identique du Vref (0.8 V / 1.0 A par phase)", "note": "Valeur issue de 3.9. Trois axes réglés différemment donnent trois comportements de décrochage différents." },
+        { "num": "6.2", "status": "todo", "text": "Montage et câblage des 3 fins de course (D9 / D10 / D11)", "note": "Type tranché 2026-08-09 (Q9 architecture) : contacteurs mécaniques, contact NF." },
+        { "num": "6.3", "status": "todo", "next": true, "text": "Chaîne d'arrêt d'urgence physique coupant la puissance moteur", "note": "Principe acté 2026-08-08 (Q6 architecture) : bouton champignon à accrochage + coupure physique du 12 V (interrupteur ou contacteur selon courant), contact auxiliaire vers RST. Reste à mesurer le courant total réel des 3 moteurs sous charge (tâche 2.5) avant de choisir interrupteur simple vs contacteur — l'alimentation ne délivre que 5 A et l'estimation initiale (4-6 A) laisse peu de marge. Voir 07-questions-ouvertes.md Q6." },
+        { "num": "6.4", "status": "todo", "text": "Faisceau, passage des câbles mobiles et repérage", "note": "Les câbles suivent des bras en mouvement rapide : sans guidage, la fatigue et l'accrochage sont des pannes garanties." },
+        { "num": "6.5", "status": "todo", "text": "Contrôle par axe hors mouvement : continuité, sens de rotation, cohérence des fins de course" }
+      ]
+    },
+    {
+      "id": "firmware_3axis",
+      "name": "Firmware multi-axes (boucle ouverte)",
+      "track": "parallel",
+      "tasks": [
+        { "num": "7.1", "status": "todo", "text": "Banc 3 moteurs à vide, hors robot : piloter 3 steppers simultanément", "note": "Faisable dès maintenant, les moteurs et drivers sont en stock. Permet de développer 7.2 à 7.4 pendant la CAO et la fabrication au lieu d'attendre l'assemblage." },
+        { "num": "7.2", "status": "todo", "text": "Générateur de pas 3 axes sur un timer unique (interpolation type Bresenham 3D)" },
+        { "num": "7.3", "status": "todo", "text": "Profil trapézoïdal appliqué au segment coordonné", "note": "Portage de l'algorithme de 3.4 depuis un axe isolé vers un segment 3 axes, où la rampe s'applique au déplacement résultant." },
+        { "num": "7.4", "status": "todo", "text": "Buffer de segments et exécution continue sans à-coup entre segments", "note": "Taille dimensionnée par 2.4. Sans buffer, chaque segment redémarre de zéro et la trajectoire devient saccadée." },
+        { "num": "7.5", "status": "todo", "text": "Séquence de homing sur les 3 fins de course", "note": "Q9 architecture (2026-08-09) : contacteurs mécaniques NF, donc anti-rebond logiciel à implémenter dans le firmware (fenêtre de garde de quelques ms), pas de filtre matériel sur D9/D10/D11." },
+        { "num": "7.6", "status": "todo", "text": "Limites logicielles d'angle (-20° / +90°) et arrêt sur dépassement", "note": "Étape oubliée : garde-fou logiciel dérivé de 1.6. Sans lui, une consigne erronée envoie un bras en butée à pleine vitesse." },
+        { "num": "7.7", "status": "todo", "text": "Intégration firmware des contrôles Abort / Hold / Resume / E-Stop" }
+      ]
+    },
+    {
+      "id": "host_control",
+      "name": "Pilotage PC ↔ firmware",
+      "track": "parallel",
+      "tasks": [
+        { "num": "8.1", "status": "todo", "text": "Définir le protocole série : format de commande, acquittement, contrôle de flux" },
+        { "num": "8.2", "status": "todo", "text": "Export des trajectoires depuis la simulation : points → angles moteur → pas", "note": "La cinématique inverse reste côté PC : l'Uno n'a ni la puissance ni la RAM pour la calculer en temps réel." },
+        { "num": "8.3", "status": "todo", "text": "Streaming avec contrôle de flux : buffer firmware jamais vide ni saturé" },
+        { "num": "8.4", "status": "todo", "text": "Rejouer une trajectoire simulée complète sur le robot réel" }
+      ]
+    },
+    {
+      "id": "commissioning",
+      "name": "Mise en service & calibration",
+      "track": "critical",
+      "tasks": [
+        { "num": "9.1", "status": "todo", "text": "Première mise sous tension : mouvement à vide, vitesse très réduite, main sur l'arrêt d'urgence" },
+        { "num": "9.2", "status": "todo", "text": "Calibration du zéro machine par axe (offset après homing)" },
+        { "num": "9.3", "status": "todo", "text": "Mesure des paramètres géométriques réels et recalage du modèle cinématique", "note": "Les cotes fabriquées diffèrent des cotes CAO. Sans ce recalage, l'erreur de position est systématique et aucune calibration logicielle ultérieure ne la rattrape." },
+        { "num": "9.4", "status": "todo", "text": "Vérification de l'espace de travail réel vs simulé" }
+      ]
+    },
+    {
+      "id": "effector",
+      "name": "Effecteur (pince)",
+      "track": "parallel",
+      "tasks": [
+        { "num": "10.1", "status": "todo", "next": true, "text": "Estimer la masse embarquée de l'effecteur", "note": "Choix tranché 2026-08-08 (Q5 architecture) : électro-aimant Grove — Electromagnet v1.1, tout-ou-rien. Reste à peser/estimer la masse embarquée pour le bilan de couple 1.8, même si le montage définitif vient plus tard." },
+        { "num": "10.2", "status": "todo", "text": "Conception et montage de la pince sur l'interface du plateau mobile (4.5)" },
+        { "num": "10.3", "status": "todo", "text": "Pilotage de l'actionneur sur la broche retenue en 2.3", "note": "Broche tranchée 2026-08-08 (Q5 architecture) : D12 (SpnEn, filtrée RC — sans conséquence pour du tout-ou-rien). Le conflit PWM ne s'applique plus, un électro-aimant Grove n'a besoin que d'une sortie logique." },
+        { "num": "10.4", "status": "todo", "text": "Commande d'ouverture / fermeture intégrée au protocole série (8.1)" }
+      ]
+    },
+    {
+      "id": "validation",
+      "name": "Tests d'intégration & validation",
+      "track": "critical",
+      "tasks": [
+        { "num": "11.1", "status": "todo", "text": "Répétabilité et précision de positionnement, comparées à la cible de 2.1" },
+        { "num": "11.2", "status": "todo", "text": "Vitesse et accélération max en conditions réelles, comparées au banc (3.9 / 3.12)" },
+        { "num": "11.3", "status": "todo", "text": "Endurance et échauffement sur cycle long", "note": "Le mode de défaillance le plus probable en boucle ouverte : une dérive lente par pertes de pas cumulées, invisible sur un mouvement isolé." },
+        { "num": "11.4", "status": "todo", "text": "Test bout en bout : cycle pick-and-place complet" }
+      ]
+    },
+    {
+      "id": "closed_loop",
+      "name": "Boucle fermée 3 axes (v2)",
+      "track": "parallel",
+      "optional": true,
+      "tasks": [
+        { "num": "12.1", "status": "todo", "text": "Décider d'équiper les 3 axes d'encodeurs", "note": "Reportée volontairement (2.6). Ne se justifie que si 11.1 ou 11.3 révèlent une dérive ou des pertes de pas que la boucle ouverte ne couvre pas." },
+        { "num": "12.2", "status": "todo", "text": "Achat et intégration mécanique de 2 encodeurs supplémentaires" },
+        { "num": "12.3", "status": "todo", "text": "Lecture simultanée de 3 quadratures sur l'Uno", "note": "Risque principal, à chiffrer en 2.4 : 3 décodages X4 par interruption sur un 16 MHz qui génère déjà les pas des 3 axes. Peut imposer un changement de plateforme." },
+        { "num": "12.4", "status": "todo", "text": "Détection de perte de pas et arrêt de sécurité" }
+      ]
+    },
+    {
+      "id": "finalization",
+      "name": "Finalisation",
+      "track": "critical",
+      "tasks": [
+        { "num": "13.1", "status": "todo", "text": "Carters de protection et rangement définitif des câbles" },
+        { "num": "13.2", "status": "todo", "text": "Documentation utilisateur et procédure de mise en route" },
+        { "num": "13.3", "status": "todo", "text": "Procédure de maintenance : tension des courroies, contrôle du jeu aux rotules" }
+      ]
+    }
+  ]
+}

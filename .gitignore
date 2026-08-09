@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Graphify — entierement regenerable par `graphify update .` (AST seul,
+# pas d'appel API). Exclu en entier : ~670 Ko de JSON/HTML qui changent a
+# chaque modification de code, donc du bruit pur dans les diffs.
+graphify-out/
+
+# Figures et captures — regenerables en relancant les scripts qui les
+# produisent. Retirees du depot le 2026-08-09 (4,8 Mo).
+Simulation/*.png
+Simulation/*.gif
+position_capture.png
+*.mp4
+
+# Viewer — dependance deposee, pas du code source du projet
+viewer/vendor/
+
+# Modeles 3D exportes depuis Onshape (regenerables, potentiellement lourds)
+# Decommenter si assets/ devient trop volumineux pour git
+# assets/**/*.glb
+
+# Systeme
+Thumbs.db
+desktop.ini
+*~
+
+# Claude Code — config locale a la machine, pas au projet
+.claude/settings.local.json

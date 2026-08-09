@@ -1,0 +1,48 @@
+# ============================================================
+#  Banc de test 1 axe (phase 3 du suivi de projet)
+#
+#  Meme transmission et memes limites que le robot cible : c'est le
+#  materiel sur lequel elles ont ete MESUREES (tache 3.9). Ce fichier
+#  sert de temoin - si les valeurs de delta_v1.yaml s'en ecartent,
+#  c'est qu'elles ne sont plus celles qui ont ete validees.
+#
+#  Pas de bloc geometry ni workspace : le banc n'est pas un delta.
+# ============================================================
+
+name: "Banc 1 axe"
+revision: "1.0"
+kind: bench
+
+axes:
+  - name: "B1"
+    arm_angle: 0.0
+    angle_min: -180.0
+    angle_max: 180.0
+    home_offset: 0.0
+    direction: 1
+
+transmission:
+  motor_steps_per_rev: 200
+  microsteps: 8
+  gear_ratio_in: 11
+  gear_ratio_out: 115
+  efficiency: 0.95
+
+limits:
+  joint_speed_max: 300.0    # 50 RPM sortie - marge sous la limite dure ~61 RPM
+  joint_accel_max: 2000.0   # a MESURER sur ce banc meme (Q2)
+  joint_jerk_max: null
+  cartesian_speed_max: 1000.0   # sans objet sur un banc, valeur formelle
+  cartesian_accel_max: 10000.0
+  safety_factor: 0.9
+
+planner:
+  sample_period_ms: 5.0
+  corner_tolerance: 0.0
+  min_segment_steps: 1
+
+io:
+  port: "COM5"
+  baudrate: 250000
+  timeout_s: 1.0
+  buffer_slots: 32

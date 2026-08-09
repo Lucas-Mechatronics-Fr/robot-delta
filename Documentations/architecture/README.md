@@ -1,0 +1,160 @@
+# Architecture logicielle — Robot Delta
+
+**Version :** 0.1 (proposition, non validée)
+**Date :** 2026-08-08
+**Statut :** à relire et à trancher ensemble. Rien n'est implémenté.
+
+Ce dossier décrit l'organisation du code qui permettra de :
+
+1. **Paramétrer** le robot (dimensions, axes, vitesses, accélérations) dans un seul endroit ;
+2. **Simuler** : poser des points de passage, prévisualiser la trajectoire *avec les vraies vitesses*, afficher un modèle 3D esthétique (GLTF / STEP converti) ;
+3. **Piloter** le robot réel en envoyant les commandes issues de cette même simulation.
+
+---
+
+## Comment lire ce dossier
+
+| Fichier | Contenu | À lire si… |
+|---|---|---|
+| **README.md** (ici) | Vue d'ensemble, principes, schéma général | toujours, en premier |
+| [01-arborescence.md](01-arborescence.md) | L'arborescence de fichiers, et le rôle de chacun | tu veux voir concrètement à quoi ressemble le dossier |
+| [02-configuration.md](02-configuration.md) | Le fichier de paramètres du robot, champ par champ | tu veux comprendre « paramétrer le robot » |
+| [03-cinematique-et-planification.md](03-cinematique-et-planification.md) | Le cœur : IK/FK, jacobien, profils de vitesse, génération de pas | tu veux comprendre le calcul |
+| [04-simulation-et-viewer.md](04-simulation-et-viewer.md) | Le viewer 3D, les waypoints, l'import CAO | tu veux comprendre la partie visuelle |
+| [05-communication-robot.md](05-communication-robot.md) | Le protocole série, le streaming, la machine d'état | tu veux comprendre le pilotage |
+| [06-limites-materielles.md](06-limites-materielles.md) | Les chiffres durs : CPU, RAM, débit, broches | **important** — ce que le matériel actuel autorise ou interdit |
+| [07-questions-ouvertes.md](07-questions-ouvertes.md) | Les questions matériel à trancher ensemble | **à remplir à deux** |
+| [08-plan-de-migration.md](08-plan-de-migration.md) | Comment on passe de l'existant à cette architecture | tu veux savoir par où commencer |
+| [09-tracabilite.md](09-tracabilite.md) | État des décisions + **checklist de propagation** | **à chaque fois qu'une décision est prise** |
+
+> **Maintenance du dossier.** Ces documents partagent des chiffres : changer une valeur à un seul endroit rend le dossier incohérent. Dès qu'une question de [07](07-questions-ouvertes.md) est tranchée, [09-tracabilite.md](09-tracabilite.md) donne la liste exacte des fichiers à mettre à jour. La règle est aussi inscrite dans le `CLAUDE.md` du projet, pour qu'elle s'applique d'une session à l'autre sans avoir à y penser.
+
+---
+
+## L'idée directrice en une phrase
+
+> **Tout le calcul se fait sur le PC, en Python, une seule fois. Le viewer 3D n'est qu'un écran. Le firmware n'est qu'un exécutant. La simulation et le robot consomment exactement les mêmes données.**
+
+C'est la décision structurante. Elle a trois conséquences qui expliquent presque tout le reste :
+
+**1. Une seule source de vérité pour la cinématique.**
+Aujourd'hui, la cinématique inverse existe en deux exemplaires : `Simulation/delta_robot_simulation.py` et un port JavaScript dans `Simulation/delta_robot_interactive.html`. Deux copies d'une même formule finissent *toujours* par diverger. Dans l'architecture proposée, Python est l'autorité ; le JS n'a le droit d'exister que comme aide visuelle, et un test automatique vérifie en permanence qu'il n'a pas dérivé (voir [03](03-cinematique-et-planification.md#parite-python--javascript)).
+
+**2. « Ce que tu vois est ce que le robot fera. »**
+La simulation ne rejoue pas une approximation : elle rejoue l'objet `Trajectory` — la liste horodatée de positions — qui sera littéralement convertie en pas moteur et envoyée sur le port série. Si l'animation dure 4,2 s à l'écran, le robot met 4,2 s. C'est ce qui donne un sens à « prévisualiser avec les bonnes vitesses ».
+
+**3. Le firmware reste bête, donc débuggable.**
+Il reçoit des paquets « avance de N pas sur chaque axe pendant T microsecondes », les exécute, et dit quand il a de la place pour la suite. Il ne connaît ni la géométrie du delta, ni les trigonométries, ni les waypoints. Sur un Arduino Uno à 16 MHz, c'est moins un choix esthétique qu'une nécessité (voir [06](06-limites-materielles.md)).
+
+---
+
+## Schéma général
+
+```
+                        configs/delta_v1.yaml
+                    (dimensions, limites, transmission)
+                                 │
+                                 ▼
+   ┌──────────────────────────────────────────────────────────┐
+   │                     delta/  (Python)                     │
+   │                                                          │
+   │   config ──▶ kinematics ──▶ motion ──┬──▶ robot          │
+   │   (charge   (IK / FK /    (chemin,   │   (protocole,     │
+   │    valide,   jacobien,     profil    │    port série,    │
+   │    dérive)   workspace)    V/A, pas) │    streaming)     │
+   │                                      │                   │
+   │                                      └──▶ server         │
+   │                                          (WebSocket)     │
+   └──────────────────────────────────────────┬───────────────┘
+                                              │
+                    ┌─────────────────────────┴──────────────┐
+                    │                                        │
+                    ▼                                        ▼
+        ┌───────────────────────┐                 ┌────────────────────┐
+        │   viewer/ (Three.js)  │                 │   Arduino Uno      │
+        │   dans le navigateur  │                 │   + CNC Shield V3  │
+        │                       │                 │                    │
+        │  • pose les waypoints │                 │  • buffer segments │
+        │  • affiche le modèle  │                 │  • Bresenham 3 axes│
+        │    GLTF               │                 │  • fins de course  │
+        │  • rejoue en temps    │                 │                    │
+        │    réel               │                 │                    │
+        └───────────────────────┘                 └────────────────────┘
+             WebSocket (JSON)                        Série (binaire)
+```
+
+**Le sens de lecture des flèches compte.** Une couche ne connaît jamais celle qui est à sa droite. `kinematics` ignore qu'un port série existe. `motion` ignore qu'un navigateur existe. C'est ce qui permet de tester chaque brique seule, et de remplacer le viewer ou le firmware sans toucher au calcul.
+
+---
+
+## Le trajet d'un point, du clic à l'axe moteur
+
+C'est le meilleur moyen de comprendre le découpage. Tu poses 4 points dans le viewer pour un pick-and-place :
+
+| # | Étape | Module | Ce qui entre → ce qui sort |
+|---|---|---|---|
+| 1 | Tu poses/déplaces les points | `viewer/` | clics souris → 4 points (x, y, z) en mm |
+| 2 | Vérif « atteignable ? » live | `viewer/` (JS) puis `kinematics` | point → vert / rouge à l'écran |
+| 3 | Construction du **chemin géométrique** | `motion/path.py` | 4 points → une courbe continue, avec arrondis dans les coins |
+| 4 | Calcul des **limites le long du chemin** | `motion/limits.py` + `kinematics/jacobian.py` | courbe → « ici tu ne peux pas dépasser 320 mm/s, là 90 mm/s » |
+| 5 | Calcul du **profil temporel** | `motion/timing.py` | courbe + limites → « à t = 1,37 s tu es à 41 % du chemin » |
+| 6 | Échantillonnage | `motion/trajectory.py` | → liste de (temps, x, y, z, θ₁, θ₂, θ₃) tous les 5 ms |
+| 7a | **Affichage** | `server` → `viewer` | la même liste, rejouée à l'horloge murale |
+| 7b | **Conversion en pas** | `motion/stepgen.py` | → liste de (Δpas₁, Δpas₂, Δpas₃, durée) |
+| 8 | Envoi | `robot/client.py` | → trames binaires sur le port série |
+| 9 | Exécution | firmware | → impulsions STEP/DIR |
+
+Les étapes 7a et 7b partent **du même objet** (l'étape 6). C'est là que se joue la promesse « ce que tu vois est ce que le robot fait ».
+
+L'étape 4 est celle qui n'existe pas encore et qui est la plus subtile : sur un robot delta, une vitesse constante de l'effecteur ne correspond pas du tout à une vitesse constante des moteurs, et le rapport entre les deux change énormément selon l'endroit de l'espace de travail. C'est expliqué en détail dans [03](03-cinematique-et-planification.md).
+
+---
+
+## Ce qui est réutilisé de l'existant
+
+Rien n'est jeté. Les formules validées (tâches 1.1 à 1.6) sont conservées telles quelles, seulement redécoupées :
+
+| Existant | Devient | Change ? |
+|---|---|---|
+| `inverse_kinematics()`, `_local_frame()`, `_elbow_position()` | `delta/kinematics/delta.py` | formules identiques, les constantes globales `Rb/Re/L1/L2` deviennent un paramètre `RobotConfig` |
+| `forward_kinematics()` (fsolve) | `delta/kinematics/delta.py` | idem + une version analytique par trilatération (plus rapide, déjà amorcée dans `delta_simulation_interactive.py`) |
+| `is_reachable()` | `delta/kinematics/workspace.py` | étendu avec les marges de sécurité |
+| `trajectory_circle()`, `trajectory_waypoints()` | `delta/motion/path.py` | **change** : deviennent des chemins géométriques sans notion de temps, le temps est calculé après |
+| `plot_robot_pose()`, `animate_trajectory()` | `tools/plot_*.py` | conservés pour les figures de documentation, plus au cœur de l'app |
+| Le port JS de l'IK dans `delta_robot_interactive.html` | `viewer/src/kinematics-preview.js` | conservé, mais **cantonné à l'affichage** + test de parité automatique |
+| Le rendu 3D maison (projection manuelle en canvas 2D) | remplacé par Three.js | c'est le seul vrai abandon — voir [04](04-simulation-et-viewer.md) pour pourquoi |
+
+---
+
+## Ce que cette architecture ne fait pas
+
+Pour être clair sur les limites :
+
+- **Pas de boucle fermée.** Conforme à la décision 2.6. La structure prévoit l'emplacement (un champ `feedback` dans le protocole), mais rien n'est asservi.
+- **Pas d'évitement de collision.** Le robot ne sait pas qu'un obstacle existe. Le modèle GLTF est décoratif ; il ne sert pas au calcul.
+- **Pas de temps réel côté PC.** Windows n'est pas un OS temps réel. Le PC prépare et alimente ; le timing exact est garanti par le timer matériel de l'Arduino, jamais par Python.
+- **Pas de dynamique.** Le calcul est purement cinématique + limites de vitesse/accélération. Le bilan de couple (tâche 1.8) reste un calcul de dimensionnement séparé, pas une contrainte imposée au planificateur. C'est un choix assumé : imposer des limites de couple demanderait un modèle dynamique du delta, ce qui n'est pas justifié à ce stade.
+- **Pas de firmware.** Périmètre PC uniquement, comme convenu. Mais le contrat que le firmware devra respecter est spécifié entièrement dans [05](05-communication-robot.md).
+
+---
+
+## État des décisions (au 2026-08-09)
+
+Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Huit sont tranchées**, trois attendent une mesure ou des chiffres — état détaillé et checklist de propagation dans [09-tracabilite.md](09-tracabilite.md).
+
+**Les deux points durs de [06](06-limites-materielles.md) ont trouvé leur réponse :**
+
+- 🟢 **Broche pour la pince — résolu.** L'effecteur est un électro-aimant tout-ou-rien (Grove Electromagnet v1.1) sur D12. Aucune broche PWM n'est nécessaire, le conflit avec le Timer1 disparaît. Contrepartie assumée : les objets saisis doivent être ferromagnétiques.
+- 🟠 **Arrêt d'urgence — solution actée, câblage à faire.** Champignon à accrochage coupant physiquement le 12 V, contact auxiliaire vers RST (tâche 6.3). Le dimensionnement du contact attend la mesure de courant réelle.
+
+**Ce qui reste ouvert, et pourquoi :**
+
+| # | Sujet | Ce qui manque | Bloque |
+|---|---|---|---|
+| **Q2** | Accélération articulaire max | une **mesure** sur le banc 1 axe (balayage `accelStepsPerSec2` avec l'encodeur comme juge) | l'étape 3 de [08](08-plan-de-migration.md) peut démarrer avec la valeur d'attente, à condition de la remesurer |
+| **Q4** | 250 000 baud | un **test d'écho** de cinq minutes (outillage prêt dans `Firmware/`) | rien — le repli à 115 200 est sans conséquence |
+| **Q8** | Géométrie figée | des **chiffres**, qui découlent du bilan de couple (tâche 1.8) | rien côté logiciel : tout est en fichier de configuration |
+
+Aucune de ces trois n'empêche de commencer. Le chemin critique de [08](08-plan-de-migration.md) — étapes 1 à 4, config → cinématique → planification → protocole — ne demande ni matériel, ni CAO, ni firmware, et clôt quatre tâches du suivi de projet.
+
+Deux questions ont par ailleurs fait apparaître du travail qui n'était pas au programme : un **test de charge pignon/courroie** pour valider le couple transmissible (noté en Q2), et une **mesure du courant total des trois moteurs** — l'écart entre l'estimation initiale (4-6 A) et la mesure au banc (~0,2-0,3 A sur un moteur) doit être levé avant de dimensionner quoi que ce soit, d'autant que l'alimentation disponible plafonne à 5 A (noté en Q6).

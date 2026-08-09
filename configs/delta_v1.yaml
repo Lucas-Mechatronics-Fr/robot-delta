@@ -1,0 +1,100 @@
+# ============================================================
+#  Robot Delta v1 - configuration de reference
+#  Unites : mm, degres, secondes, kg.
+#
+#  ATTENTION : la geometrie reste PROVISOIRE tant que la tache 2.2
+#  n'est pas close (question Q8). Le reste est issu de mesures.
+# ============================================================
+
+name: "Delta v1"
+revision: "0.1-provisoire"
+kind: delta
+
+# --- GEOMETRIE ------------------------------------------------
+# Origine au centre du plateau fixe, Z vers le haut : l'espace de
+# travail est donc a Z negatif.
+geometry:
+  base_radius: 150.0        # Rb - centre base -> axe d'articulation moteur
+  effector_radius: 50.0     # Re - centre plateau mobile -> point d'attache
+  upper_arm: 200.0          # L1 - bras entraine par le moteur
+  forearm: 400.0            # L2 - tige de parallelogramme
+  arm_angles: [0.0, 120.0, 240.0]
+
+# --- AXES -----------------------------------------------------
+axes:
+  - name: "A1"
+    arm_angle: 0.0
+    angle_min: -20.0        # butees validees tache 1.6
+    angle_max: 90.0
+    home_offset: 0.0        # a mesurer, tache 9.2
+    direction: 1
+  - name: "A2"
+    arm_angle: 120.0
+    angle_min: -20.0
+    angle_max: 90.0
+    home_offset: 0.0
+    direction: 1
+  - name: "A3"
+    arm_angle: 240.0
+    angle_min: -20.0
+    angle_max: 90.0
+    home_offset: 0.0
+    direction: 1
+
+# --- TRANSMISSION ---------------------------------------------
+# Confirme par la reponse a Q1 (2026-08-08) : courroie GT2,
+# un seul etage de reduction, moteurs NEMA17 200 pas/tour.
+transmission:
+  motor_steps_per_rev: 200
+  microsteps: 8             # retenu tache 3.9 (optimum vitesse/resonance)
+  gear_ratio_in: 11
+  gear_ratio_out: 115
+  efficiency: 0.95          # rendement courroie crantee, estimation
+
+# --- LIMITES --------------------------------------------------
+limits:
+  joint_speed_max: 300.0    # deg/s = 50 RPM sortie, mesure tache 3.9
+  joint_accel_max: 2000.0   # deg/s^2 - NON MESURE, valeur d'attente (Q2)
+  joint_jerk_max: null
+  cartesian_speed_max: 500.0
+  cartesian_accel_max: 3000.0
+  safety_factor: 0.9
+
+# --- ESPACE DE TRAVAIL AUTORISE -------------------------------
+workspace:
+  shape: "cylinder"
+  radius: 120.0
+  z_min: -500.0
+  z_max: -380.0
+  angle_margin: 3.0
+
+# --- PLANIFICATION --------------------------------------------
+planner:
+  sample_period_ms: 5.0
+  corner_tolerance: 1.0
+  min_segment_steps: 1
+
+# --- LIAISON SERIE --------------------------------------------
+io:
+  port: "COM5"
+  baudrate: 250000          # a confirmer par le test d'echo (Q4)
+  timeout_s: 1.0
+  buffer_slots: 32
+
+# --- MASSES ---------------------------------------------------
+# Utilisees UNIQUEMENT par le bilan de couple (tache 1.8), jamais
+# par le planificateur.
+# ATTENTION : valeurs ESTIMEES, aucune ne vient d'une pesee ni de la
+# CAO (qui n'existe pas encore). A remplacer des que les pieces sont
+# dessinees - c'est ce qui donnera sa valeur au bilan de couple.
+masses:
+  upper_arm: 0.150          # un bras superieur
+  forearm_pair: 0.060       # une paire d'avant-bras (tiges carbone + rotules)
+  platform: 0.200           # plateau mobile nu
+  payload: 0.200            # charge utile visee
+
+# --- MODELES 3D -----------------------------------------------
+assets:
+  enabled: false
+  path: "assets/delta_v1"
+  anchors: "assets/delta_v1/anchors.yaml"
