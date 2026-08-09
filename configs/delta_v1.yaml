@@ -77,7 +77,8 @@ planner:
 # --- LIAISON SERIE --------------------------------------------
 io:
   port: "COM5"
-  baudrate: 250000          # a confirmer par le test d'echo (Q4)
+  baudrate: 250000          # CONFIRME (Q4, 2026-08-09) : test d'echo sur
+                            # pont CH340, 100 000 octets, zero erreur
   timeout_s: 1.0
   buffer_slots: 32
 

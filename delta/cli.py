@@ -2,12 +2,13 @@
 Ligne de commande.
 
 Point d'entree unique du projet, pour eviter d'avoir dix scripts qui se
-ressemblent. A ce stade, deux sous-commandes :
+ressemblent. A ce stade, trois sous-commandes :
 
-    delta check configs/delta_v1.yaml
+    delta check  configs/delta_v1.yaml
     delta torque configs/delta_v1.yaml [--payload 0.3]
+    delta plan   configs/delta_v1.yaml [--waypoints "x,y,z ; x,y,z ; ..."]
 
-Les autres (plan, sim, run, home, jog) arriveront avec les modules
+Les autres (sim, run, home, jog) arriveront avec les modules
 correspondants.
 """
 
@@ -167,6 +168,133 @@ def cmd_torque(args: argparse.Namespace) -> int:
     return 0
 
 
+# Trajectoire de reference du projet : le pick-and-place utilise depuis
+# la tache 1.5, et celui sur lequel la doc 08 attend un temps de cycle.
+DEFAULT_WAYPOINTS = "-60,-60,-420 ; -60,-60,-480 ; 60,60,-480 ; 60,60,-420"
+
+
+def _parse_waypoints(text: str) -> np.ndarray:
+    """« x,y,z ; x,y,z ; ... » -> (N, 3)."""
+    pts = []
+    for k, chunk in enumerate(text.split(";")):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        parts = chunk.replace(",", " ").split()
+        if len(parts) != 3:
+            raise ValueError(
+                f"point {k + 1} : attendu « x,y,z », recu {chunk!r}"
+            )
+        pts.append([float(v) for v in parts])
+    if len(pts) < 2:
+        raise ValueError("il faut au moins deux points de passage")
+    return np.asarray(pts, dtype=float)
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    """Planifie une trajectoire et donne le temps de cycle (tache 1.7)."""
+    try:
+        cfg, der = load_config(args.config)
+    except ConfigError as exc:
+        print(f"\nCONFIGURATION INVALIDE\n{exc}\n", file=sys.stderr)
+        return 1
+
+    if cfg.kind != "delta":
+        print("la planification ne s'applique qu'a une configuration delta", file=sys.stderr)
+        return 1
+
+    try:
+        waypoints = _parse_waypoints(args.waypoints)
+    except ValueError as exc:
+        print(f"\n--waypoints invalide : {exc}\n", file=sys.stderr)
+        return 1
+
+    from .kinematics import DeltaKinematics
+    from .motion import PlanningError, plan_waypoints
+
+    kin = DeltaKinematics(cfg, der)
+    stop_at = set(args.stop_at or [])
+
+    try:
+        result = plan_waypoints(kin, waypoints, cfg, der, stop_at=stop_at)
+    except PlanningError as exc:
+        print(f"\nPLANIFICATION IMPOSSIBLE\n  {exc}\n", file=sys.stderr)
+        return 1
+
+    traj, prof, lim, path = result.trajectory, result.profile, result.limits, result.path
+
+    print(f"\nPlanification - {cfg.name}")
+    print(_rule("hypotheses"))
+    print(f"  vitesse articulaire max ............... {cfg.limits.joint_speed_max:.0f} deg/s"
+          f"  (x{cfg.limits.safety_factor:.2f})")
+    print(f"  acceleration articulaire max .......... {cfg.limits.joint_accel_max:.0f} deg/s2"
+          f"  (x{cfg.limits.safety_factor:.2f})")
+    print(f"  plafonds cartesiens ................... {cfg.limits.cartesian_speed_max:.0f} mm/s"
+          f" | {cfg.limits.cartesian_accel_max:.0f} mm/s2")
+    print(f"  tolerance d'arrondi des coins ......... {cfg.planner.corner_tolerance:.2f} mm")
+    print(f"  periode d'echantillonnage ............. {cfg.planner.sample_period_ms:.1f} ms")
+    print()
+    print("  ATTENTION : joint_accel_max n'a JAMAIS ete mesuree (question Q2).")
+    print("  2000 deg/s2 est une valeur d'attente. Tout temps de cycle ci-dessous")
+    print("  est provisoire et devra etre recalcule apres la mesure au banc 1 axe.")
+
+    print(_rule("chemin"))
+    for i, p in enumerate(waypoints):
+        mark = "  [arret impose]" if i in stop_at else ""
+        print(f"  P{i + 1} ({p[0]:+7.1f} ; {p[1]:+7.1f} ; {p[2]:+7.1f}){mark}")
+    print(f"  -> {path}")
+
+    print(_rule("ce qui bride"))
+    s_worst, sigma_worst, cause = lim.worst
+    print(f"  point le plus bridant : s = {s_worst:.1f} mm sur {path.length:.1f}"
+          f"   ->  {sigma_worst:.0f} mm/s")
+    print(f"  cause : {lim.binding_label(cause, cfg)}")
+    codes, counts = np.unique(lim.binding, return_counts=True)
+    total = len(lim.binding)
+    print("  repartition de la contrainte le long du chemin :")
+    for code, count in sorted(zip(codes, counts), key=lambda kv: -kv[1]):
+        print(f"    {100.0 * count / total:5.1f} %  {lim.binding_label(int(code), cfg)}")
+
+    print(_rule("resultat"))
+    print(f"  TEMPS DE CYCLE ........................ {prof.duration:.3f} s")
+    print(f"  longueur parcourue .................... {path.length:.1f} mm")
+    print(f"  vitesse de pointe ..................... {prof.peak_speed:.0f} mm/s")
+    print(f"  vitesse moyenne ....................... {prof.mean_speed:.0f} mm/s")
+    print(f"  echantillons produits ................. {traj.n_samples}")
+
+    print(_rule("verification sur les echantillons"))
+    peak_v = traj.peak_joint_speed_deg()
+    peak_a = traj.peak_joint_accel_deg()
+    v_lim = cfg.limits.joint_speed_max
+    a_lim = cfg.limits.joint_accel_max
+    print(f"  vitesse articulaire de pointe ......... {peak_v:.1f} deg/s"
+          f"   ({100.0 * peak_v / v_lim:.0f} % de {v_lim:.0f})")
+    print(f"  acceleration articulaire de pointe .... {peak_a:.0f} deg/s2"
+          f"   ({100.0 * peak_a / a_lim:.0f} % de {a_lim:.0f})")
+    if peak_v > v_lim:
+        print("  ECHEC : la limite de vitesse articulaire est depassee.")
+        return 1
+
+    if args.csv:
+        _write_csv(args.csv, traj)
+        print(f"\n  trajectoire ecrite dans {args.csv}")
+
+    print()
+    return 0
+
+
+def _write_csv(path: str, traj) -> None:
+    """Exporte la trajectoire echantillonnee, pour tracer ou comparer."""
+    header = "t_s,x_mm,y_mm,z_mm,theta1_deg,theta2_deg,theta3_deg,speed_mm_s"
+    data = np.column_stack([
+        traj.times,
+        traj.points,
+        np.rad2deg(traj.thetas),
+        traj.speeds,
+    ])
+    np.savetxt(path, data, delimiter=",", header=header, comments="", fmt="%.6f")
+
+
 def _roundtrip_error(kin, points) -> float:
     """Ecart max entre p et FK(IK(p)) sur un ensemble de points."""
     thetas = kin.inverse(points)
@@ -190,6 +318,18 @@ def main(argv: list[str] | None = None) -> int:
     p_torque.add_argument("--payload", type=float, default=None,
                           help="remplace la charge utile de la config, en kg")
     p_torque.set_defaults(func=cmd_torque)
+
+    p_plan = sub.add_parser("plan", help="planifie une trajectoire (tache 1.7)")
+    p_plan.add_argument("config", help="chemin du fichier YAML")
+    p_plan.add_argument("--waypoints", default=DEFAULT_WAYPOINTS,
+                        help="points de passage « x,y,z ; x,y,z ; ... » en mm "
+                             "(defaut : le pick-and-place de reference)")
+    p_plan.add_argument("--stop-at", type=int, nargs="*", default=None, metavar="I",
+                        help="indices (0-based) des points ou imposer un arret franc "
+                             "au lieu d'un arrondi")
+    p_plan.add_argument("--csv", default=None,
+                        help="ecrit la trajectoire echantillonnee dans ce fichier")
+    p_plan.set_defaults(func=cmd_plan)
 
     args = parser.parse_args(argv)
     return args.func(args)

@@ -69,24 +69,35 @@ def inverse_kinematics(cfg: RobotConfig, p: np.ndarray) -> np.ndarray: ...
 
 ---
 
-## Étape 3 — La planification *(c'est la tâche 1.7)*
+## Étape 3 — La planification *(c'est la tâche 1.7)* — ✅ **faite le 2026-08-09**
 
 **Objectif :** produire une `Trajectory` respectant les 50 RPM, et le prouver.
 
-| À faire | Correspondance |
+| À faire | Correspondance | État |
+|---|---|---|
+| `motion/path.py` : segments, arcs, chemin composite, arrondi des coins | reprend `trajectory_circle()` / `trajectory_waypoints()` | ✅ |
+| `motion/limits.py` : courbe σ_max(s) | **nouveau** — [03](03-cinematique-et-planification.md) | ✅ |
+| `motion/timing.py` : passe avant / passe arrière | **nouveau** | ✅ |
+| `motion/trajectory.py` : l'objet validé | **nouveau** | ✅ |
+| `delta plan` en ligne de commande | — | ✅ |
+| `tools/plot_timing.py` : figures matplotlib | reprend `visualize_trajectory()` | ✅ |
+
+**Vérification obtenue.** Sur la trajectoire de pick-and-place de référence (`[(-60,-60,-420), (-60,-60,-480), (60,60,-480), (60,60,-420)]`) :
+
+| Grandeur | Valeur |
 |---|---|
-| `motion/path.py` : segments, arcs, chemin composite, arrondi des coins | reprend `trajectory_circle()` / `trajectory_waypoints()` |
-| `motion/limits.py` : courbe σ_max(s) | **nouveau** — [03](03-cinematique-et-planification.md) |
-| `motion/timing.py` : passe avant / passe arrière | **nouveau** |
-| `motion/trajectory.py` : l'objet validé | **nouveau** |
-| `delta plan` en ligne de commande | — |
-| `tools/plot_timing.py` : figures matplotlib | reprend `visualize_trajectory()` |
+| **Temps de cycle** | **1,100 s** ⚠️ provisoire, voir ci-dessous |
+| Longueur parcourue | 287,6 mm (289,7 sans arrondi des coins) |
+| Vitesse de pointe | 450 mm/s = le plafond cartésien × `safety_factor` |
+| Vitesse articulaire de pointe | 98,1 °/s — **33 %** de la limite de 300 |
+| Accélération articulaire de pointe | 824 °/s² — 41 % de la valeur d'attente de 2 000 |
+| Échantillons produits | 222 à 5 ms |
 
-**Vérification :** sur la trajectoire de pick-and-place déjà utilisée (`[(-60,-60,-420), (-60,-60,-480), (60,60,-480), (60,60,-420)]`), aucun échantillon ne dépasse 300 °/s, et on obtient un temps de cycle chiffré. Ce nombre est **le premier résultat vraiment nouveau** du projet côté logiciel : c'est la cadence que la machine pourra tenir.
+**Ce que ce premier chiffre apprend, et qui n'était pas prévu :** ce ne sont pas les moteurs qui brident, mais le plafond de confort `cartesian_speed_max` — sur **97 % de la longueur du trajet**. Les 3 % restants sont les deux arrondis de coin. Les moteurs ne sont jamais sollicités au-delà du tiers de leur vitesse. Relever `cartesian_speed_max` est donc le levier immédiat sur la cadence, avant tout changement matériel. C'est cohérent avec le constat déjà consigné dans [02](02-configuration.md) et [03](03-cinematique-et-planification.md) le même jour.
 
-> Rappel de [03](03-cinematique-et-planification.md) : ignorer le terme `g'(s)·σ²` dans la contrainte d'accélération pour cette première version. Le résultat est conservateur mais juste, et c'est cent lignes au lieu de plusieurs centaines avec des cas dégénérés pénibles. On raffinera si la cadence se révèle insuffisante — pas avant.
+> ⚠️ **Le rappel de [03](03-cinematique-et-planification.md) était faux et a été corrigé.** Ignorer le terme `g'(s)·σ²` ne rend pas le résultat conservateur : ce terme *consomme* du budget d'accélération, donc l'omettre rend le plan **optimiste**. Le garde-fou est le contrôle a posteriori `validate()` sur les échantillons, pas l'algorithme. Détail et chiffres dans [03](03-cinematique-et-planification.md#simplification-retenue-pour-la-v1--et-son-vrai-coût).
 
-⚠️ Cette étape a besoin d'une valeur d'accélération plausible : **question Q2**. On peut avancer avec la valeur d'attente de 2 000 °/s², à condition de savoir qu'elle est provisoire.
+⚠️ **Ce temps de cycle dépend de Q2.** Il a été calculé avec la valeur d'attente de 2 000 °/s². Le planificateur est insensible à cette valeur tant qu'elle reste au-dessus d'environ **830 °/s²** — mais **en dessous, la trajectoire de référence est refusée**, et `corner_tolerance` ne permet pas de la rattraper (il faut baisser `cartesian_accel_max`, au prix de la cadence). C'est le seuil concret à garder en tête au moment de la mesure au banc 1 axe.
 
 ---
 
@@ -184,14 +195,14 @@ Ordre de mise en service, en reprenant les tâches 9.x :
 | Étape | Livre | Dépend de | Tâches closes |
 |---|---|---|---|
 | 0 | git | — | — |
-| 1 | `delta check` | — | — |
-| 2 | cinématique testée | 1 | — |
-| 3 | trajectoires avec vitesses | 2, **Q2** | **1.7** |
+| 1 | `delta check` ✅ | — | — |
+| 2 | cinématique testée ✅ | 1 | — |
+| 3 | trajectoires avec vitesses ✅ | 2, **Q2** | **1.7** ✅ |
 | 4 | pilotage testé sans matériel | 3 | **8.1, 8.2, 8.3** |
 | 5 | viewer utilisable | 3 | — |
 | 6 | drag 3D + CAO | 5, **Q7** | — |
 | 7 | robot réel | 4, **phase 7** | **8.4, 9.x** |
 
-**Le chemin critique passe par 1 → 2 → 3 → 4.** Aucune de ces quatre étapes ne demande de matériel, de CAO, ni de firmware. Elles peuvent être menées dès maintenant, et elles closent quatre tâches du suivi projet.
+**Le chemin critique passe par 1 → 2 → 3 → 4.** Aucune de ces quatre étapes ne demande de matériel, de CAO, ni de firmware. **Les étapes 1 à 3 sont faites** ; l'étape 4 (protocole et client, testés contre un faux robot) est la suivante, et elle clôt trois tâches du suivi.
 
-La seule réponse réellement nécessaire pour démarrer est **Q2** (accélération) — et encore, on peut avancer avec la valeur d'attente en sachant qu'il faudra la remesurer.
+La seule réponse réellement nécessaire est **Q2** (accélération). L'étape 3 a été menée avec la valeur d'attente, et a produit au passage le seuil au-dessous duquel elle deviendra bloquante : **~830 °/s²**.

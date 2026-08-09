@@ -1,6 +1,6 @@
 {
   "project": "Robot Delta",
-  "updated": "2026-08-08",
+  "updated": "2026-08-09",
   "goal": "Robot delta 3 axes fonctionnel, piloté depuis la simulation, capable d'un cycle pick-and-place.",
   "phases": [
     {
@@ -14,7 +14,7 @@
         { "num": "1.4", "status": "done", "text": "Animation de trajectoire circulaire (GIF)", "doc": "1.4-animation-trajectoire-circulaire.md" },
         { "num": "1.5", "status": "done", "text": "Animation de trajectoire par points de passage (GIF)", "doc": "1.5-animation-trajectoire-points.md" },
         { "num": "1.6", "status": "done", "text": "Validation des marges d'angles moteurs (-20° / +90°)", "doc": "1.6-marges-angles-moteurs.md" },
-        { "num": "1.7", "status": "todo", "text": "Profil temporel de vitesse/accélération sur trajectoire, borné par Vmax = 50 RPM sortie", "note": "La simulation anime les trajectoires sans contrainte cinématique réelle. Tant qu'un profil temporel réalisable n'existe pas, l'export vers le firmware (phase 8) produira des consignes inexécutables." },
+        { "num": "1.7", "status": "done", "text": "Profil temporel de vitesse/accélération sur trajectoire, borné par Vmax = 50 RPM sortie", "note": "Fait le 2026-08-09 : delta/motion/ (path, limits, timing, trajectory) + `delta plan` + tools/plot_timing.py, 31 tests. Cycle de référence 1,100 s — bridé à 97 % par cartesian_speed_max, pas par les moteurs (33 % de leur vitesse). Provisoire : dépend de Q2, la trajectoire est refusée sous ~830 °/s²." },
         { "num": "1.8", "status": "todo", "next": true, "text": "Bilan de couple statique et dynamique par axe (gravité + inertie plateau + charge utile)", "note": "Étape manquante et bloquante : c'est elle qui valide définitivement NEMA17 + réduction 10.45:1 pour le robot complet, et non plus pour le banc à vide. Le résultat fixe la longueur de bras admissible et la charge utile, donc conditionne toute la CAO (phase 4)." }
       ]
     },

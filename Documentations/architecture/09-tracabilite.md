@@ -63,12 +63,21 @@ Ce fichier est la **checklist de propagation** : pour chaque question ouverte, l
 |---|---|---|
 | `02` | L79 (`joint_accel_max`) | la valeur, retirer le ⚠ |
 | `02` | L139 (valeurs dérivées) | accélération en pas/s² |
-| `03` | § « Simplification recommandée pour la v1 » | rien à changer si la simplification tient ; si la valeur est basse, noter que le terme `g'(s)·σ²` pèse davantage |
+| `03` | § « Simplification retenue pour la v1 — et son vrai coût » | rien à changer si la simplification tient ; si la valeur est basse, noter que le terme `g'(s)·σ²` pèse davantage |
 | `07` | Q2 | la réponse + la méthode de mesure employée |
-| `08` | L89 (⚠ de l'étape 3) | lever le blocage |
+| `08` | ⚠ de l'étape 3 | lever le blocage, **et recalculer le temps de cycle** |
 | `08` | tableau récapitulatif | étape 3 n'est plus bloquée |
+| `README` | § « Premier chiffre de cadence » | le temps de cycle recalculé |
+| `configs/delta_v1.yaml` | `limits.joint_accel_max` | la valeur mesurée, retirer le commentaire « NON MESURE » |
+| `delta/cli.py` | `cmd_plan`, bloc « ATTENTION » | retirer l'avertissement Q2 |
+| `tools/plot_timing.py` | titre de la figure | retirer « NON MESUREE » |
 
 **Point à ne pas oublier :** si la mesure est faite **à vide sur le banc 1 axe**, la valeur est optimiste par rapport au robot monté (inertie des bras, du plateau, de la charge). Consigner la condition de mesure à côté du chiffre, et prévoir une remesure en 9.x.
+
+**Seuil connu depuis l'implémentation de l'étape 3 (2026-08-09) :** le planificateur est **insensible** à `joint_accel_max` tant que la valeur reste au-dessus d'environ **830 °/s²** — c'est le plafond cartésien qui gouverne. **En dessous, la trajectoire de référence est refusée** par `validate()`. Deux conséquences pratiques au moment de la mesure :
+
+- si la mesure rend ≥ 1 000 °/s², **rien ne change** dans les chiffres déjà publiés (temps de cycle compris) ;
+- si elle rend < 830 °/s², il faudra baisser `cartesian_accel_max` — et **pas** augmenter `corner_tolerance`, qui n'a presque aucun effet ici (voir `03`).
 
 ---
 
@@ -212,7 +221,11 @@ Table inverse, pour partir d'un chiffre plutôt que d'une question.
 | **13 939 pas/s** (Vmax) | Q1 × 50 RPM (note 3.9) | `02` L136,146 · `05` L84 · `06` L24,28,31,45 · `08` L40 |
 | **46,465 pas/°** | Q1 | `02` L134–140 · `08` L40 |
 | **16 727 pas/tour sortie** | Q1 | `02` L133 |
-| **2 000 °/s²** (provisoire) | Q2 | `02` L79 · `07` L29 · `08` L89 |
+| **2 000 °/s²** (provisoire) | Q2 | `02` L79 · `07` L29 · `08` § étape 3 · `configs/delta_v1.yaml` · `delta/cli.py` (avertissement) |
+| **~830 °/s²** (seuil de refus) | mesuré à l'implémentation de l'étape 3 | `08` § étape 3 · `09` § Q2 |
+| **1,100 s** (cycle de référence) | `delta plan`, provisoire (Q2) | `README` L5 · `08` § étape 3 |
+| **97 %** (part du trajet bridée par le plafond cartésien) | `delta plan` | `README` L5 · `08` § étape 3 |
+| **1 mm** (`corner_tolerance`) | choix de conception | `02` · `03` § limite de courbure · `configs/delta_v1.yaml` |
 | **250 000 baud** | Q4 | `02` L111 · `05` L90,164 · `06` L13,76–91 · `07` L64–68 |
 | **5 ms** (`sample_period_ms`) | choix de conception | `02` L103,163 · `04` L129 · `05` L84,181,190 · `06` L97 · `README` L98 |
 | **32 emplacements** (`buffer_slots`) | RAM de l'Uno | `02` L112 · `05` L191,241 · `06` § RAM |
@@ -255,4 +268,5 @@ Pour mémoire, ce qui a été tranché en amont de ce dossier :
 | 2026-08-09 | **Étapes 1 et 2 implémentées** (`delta/config`, `delta/kinematics`) + bilan de couple (`delta/dynamics`, tâche 1.8), 49 tests. Ajout d'un bloc `masses` à la configuration (utilisé uniquement par le bilan de couple) et d'un champ `transmission.efficiency` — à reporter dans `02`. Ajout d'un module `delta/dynamics/` non prévu par `01`. scipy retiré des dépendances : la FK utilise une trilatération analytique. | `02`, `01`, `09` |
 | 2026-08-09 | **Correction de fond dans `03` et `02` après mesure.** Le document `03` affirmait que le rapport vitesse cartésienne / vitesse moteur varie « d'un ordre de grandeur » et que le bord de l'espace de travail est toujours plus contraignant. **Les deux sont faux** sur cette géométrie : rapport mesuré 2,8 dans le volume déclaré, et σ_max n'est pas monotone avec le rayon (maximum vers r ≈ 80 mm). Corollaire plus important : σ_max ne descend jamais sous 745 mm/s alors que `cartesian_speed_max` vaut 500 — **c'est le plafond de confort qui bride partout, pas les moteurs**, l'inverse de ce qu'annonçait `02`. Chiffres mesurés insérés dans `03`, avertissement ajouté dans `02`, test témoin `test_cartesian_ceiling_is_currently_the_binding_limit` créé pour alerter si ça change. Ligne « accélération max en pas/s² » de `02` complétée (brute + après `safety_factor`), le code affichant les deux. | `03`, `02`, `09` |
 | 2026-08-09 | Q4 tranchée : 250 000 baud confirmé sur le matériel réel. Pont USB-série identifié comme CH340 (VID:PID `1A86:7523`, COM5). Test d'écho (`echo_test_baudrate.ino` flashé via `arduino-cli`, `test_baudrate_250000.py`) : 100 000 octets envoyés, zéro erreur, 23 285 o/s effectifs. Pas de repli à 115 200 nécessaire. | `07`, `02`, `06`, `README`, `09` |
+| 2026-08-09 | **Étape 3 implémentée** (`delta/motion/`, tâche 1.7) : `path` (segments, arcs, arrondi des coins), `limits` (σ_max(s)), `timing` (passe avant/arrière), `trajectory` (objet validé), `delta plan`, `tools/plot_timing.py`. 31 tests ajoutés (80 au total). **Premier temps de cycle : 1,100 s** sur le pick-and-place de référence. **Deux corrections de fond dans `03` :** (1) la simplification « ignorer `g'(s)·σ²` » y était annoncée *conservatrice* — c'est **faux**, elle rend le plan **optimiste** (13 600 °/s² mesurés pour une limite de 2 000, avec des plafonds cartésiens larges) ; le garde-fou réel est le contrôle a posteriori `validate()` sur les échantillons, pas l'algorithme. (2) La forme du dataclass `Trajectory` esquissée dans `03` ne correspondait pas à la règle « radians en aval » du projet — corrigée, avec `joint_speed` calculé à la demande plutôt que stocké. **Ajout non prévu par `03` :** une limite de courbure σ ≤ √(a_cart/κ), sans laquelle arrondir un coin ne coûterait rien. Effet de bord documenté : elle rend `corner_tolerance` sans effet sur l'accélération articulaire, dont le seul levier devient `cartesian_accel_max`. Deux tests témoins figent ces deux constats. | `03`, `08`, `README`, `09`, `01` |
 | 2026-08-09 | **Audit de propagation** après clôture des 11 questions. Vérification fichier par fichier (`01`, `02`, `04`, `05`, `06`, `08`) : conforme. **Un oubli trouvé** — le § « À faire avant de coder » du `README` annonçait encore deux points durs dont un est résolu (Q5), et invitait à répondre à Q1/Q3 déjà tranchées. Section réécrite en « État des décisions », avec le détail des trois questions restées ouvertes et la raison pour laquelle aucune ne bloque le chemin critique. Checklist corrigée : `README` ajouté aux lignes Q5 et Q6, et une étape 4 générale ajoutée à la procédure. | `README`, `09` |

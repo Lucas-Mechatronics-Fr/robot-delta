@@ -81,15 +81,17 @@ Robot Delta/
 │     └─ anchors.yaml            où sont les points d'ancrage dans chaque maillage
 │
 ├─ tools/                        ← SCRIPTS UTILITAIRES (hors app)
-│  ├─ convert_cad.py             STEP → GLTF
+│  ├─ plot_timing.py     ✅       diagnostic du planificateur (σ_max, vitesses, chemin)
+│  ├─ convert_cad.py             STEP → GLTF — inutile pour ce projet (Q7)
 │  ├─ check_js_parity.py         compare l'IK JS et l'IK Python
 │  ├─ plot_workspace.py          figures matplotlib pour la doc
 │  └─ bench_stream.py            mesure la robustesse du streaming série
 │
 ├─ tests/
-│  ├─ test_kinematics.py
-│  ├─ test_limits.py
-│  ├─ test_timing.py
+│  ├─ test_config.py     ✅
+│  ├─ test_kinematics.py ✅
+│  ├─ test_torque.py     ✅
+│  ├─ test_motion.py     ✅       chemins, limites, profil, trajectoire
 │  ├─ test_stepgen.py
 │  ├─ test_protocol.py
 │  └─ test_client_with_fake.py

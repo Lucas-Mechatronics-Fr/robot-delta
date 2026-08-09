@@ -201,7 +201,7 @@ La passe arrière est indispensable : sans elle, le robot accélérerait joyeuse
 
 Enfin, on intègre pour obtenir le temps : `t(s) = ∫ ds/σ(s)`.
 
-### Simplification recommandée pour la v1
+### Simplification retenue pour la v1 — et son vrai coût
 
 La contrainte d'accélération rigoureuse s'écrit :
 
@@ -211,26 +211,58 @@ La contrainte d'accélération rigoureuse s'écrit :
 
 Le terme `g'(s)·σ²` est l'équivalent d'une force centrifuge : il consomme du budget d'accélération dans les virages, sans qu'on aille plus vite. Le prendre en compte proprement demande une intégration soignée avec détection des « points de commutation ».
 
-**Pour la première version, ignore-le** et traite l'accélération comme une simple borne `|σ̇| ≤ a_eff(s)` sur l'avancement. Le résultat est **conservateur** — le robot ira un peu moins vite que le maximum théorique — mais il est correct et il tient en une centaine de lignes. On raffinera si et seulement si la cadence devient un problème mesuré.
+**La v1 l'ignore** et traite l'accélération comme une simple borne `|σ̇| ≤ a_eff(s)` sur l'avancement. Cela tient en une centaine de lignes au lieu de plusieurs centaines avec des cas dégénérés pénibles à déboguer, et ne se justifie pas tant que le robot ne tourne pas.
 
-C'est un arbitrage qu'il vaut mieux poser consciemment : la version rigoureuse est un vrai morceau d'algorithmique numérique, avec des cas dégénérés pénibles à déboguer, et elle ne se justifie pas tant que le robot ne tourne pas.
+> ⚠️ **Correction du 2026-08-09 — cette simplification n'est PAS conservatrice.**
+> Ce document affirmait qu'elle l'était (« le robot ira un peu moins vite que le maximum théorique »). C'est faux, et l'implémentation le montre : le terme ignoré **consomme** du budget d'accélération, donc l'omettre produit un plan **optimiste**. Sur le pick-and-place de référence avec des plafonds cartésiens larges, l'accélération articulaire réelle atteint **13 600 °/s² pour une limite de 2 000** — un facteur 7.
+>
+> Ce qui protège le projet n'est donc pas l'algorithme, mais un **contrôle a posteriori** : `motion/trajectory.py::validate()` recalcule vitesse et accélération articulaires sur les échantillons réellement produits, et lève `PlanningError` si une limite est violée. La trajectoire optimiste est refusée, jamais envoyée. Le témoin `test_v1_simplification_is_optimistic_not_conservative` fige ce constat.
+
+### La limite de courbure — ajout par rapport à ce document
+
+Le planificateur applique une contrainte que ce document ne prévoyait pas :
+
+```
+   σ_max_courbure(s) = √( cartesian_accel_max / κ(s) )
+```
+
+**Pourquoi.** Sans elle, arrondir un coin ne coûterait rien — la courbe σ_max(s) issue du jacobien ne pénalise presque pas les virages — et le planificateur les prendrait à pleine vitesse. Le temps de cycle serait optimiste et l'arrondi absurde.
+
+**Effet de bord à connaître.** Elle épingle l'accélération centripète à *exactement* `cartesian_accel_max` dans tous les coins, quel que soit le rayon de l'arc. Conséquence contre-intuitive, mesurée :
+
+| Réglage modifié | Accélération articulaire de pointe |
+|---|---|
+| référence (`corner_tolerance` 1 mm, `cartesian_accel_max` 3 000) | 824 °/s² |
+| `corner_tolerance` **3 mm** | 815 °/s² — **quasi inchangé** |
+| `cartesian_accel_max` **1 000** | 353 °/s² — divisé par 2,3 |
+
+Autrement dit : **quand l'accélération articulaire coince, le levier est `cartesian_accel_max`, pas `corner_tolerance`.** Le message d'erreur de `validate()` le dit explicitement, parce que l'intuition pousse dans l'autre sens.
 
 ---
 
 ## Étape 4 — `trajectory.py` : le résultat validé
 
+Forme réelle, telle qu'implémentée le 2026-08-09 :
+
 ```python
 @dataclass(frozen=True)
 class Trajectory:
-    dt: float                  # période d'échantillonnage (s)
-    time: np.ndarray           # (N,)
-    position: np.ndarray       # (N, 3)  effecteur, mm
-    angles: np.ndarray         # (N, 3)  moteurs, degrés
-    joint_speed: np.ndarray    # (N, 3)  °/s, pour l'affichage et le contrôle
+    times: np.ndarray          # (M,) secondes depuis le début
+    points: np.ndarray         # (M, 3) effecteur, mm
+    thetas: np.ndarray         # (M, 3) moteurs, RADIANS
+    speeds: np.ndarray         # (M,) mm/s, vitesse cartésienne (viewer)
+    sample_period: float       # s
     config_revision: str       # la config qui l'a produite
 ```
 
-**Une garantie structurelle :** un objet `Trajectory` ne peut être construit que par le planificateur, et le planificateur lève une exception plutôt que de produire une trajectoire qui viole une limite. Le module `robot` n'accepte **que** des `Trajectory`.
+Deux écarts par rapport à la version esquissée dans ce document, tous deux assumés :
+
+- **les angles sont en radians**, pas en degrés — la règle du projet est « degrés dans le YAML, radians partout en aval, conversion unique dans `config/derived.py` » ([delta/kinematics/delta.py](../../delta/kinematics/delta.py)). Mettre des degrés ici aurait créé une deuxième frontière de conversion ;
+- **`joint_speed` n'est pas stocké** mais calculé à la demande par `joint_speeds()` (et `joint_accels()`), par différences finies sur l'échantillonnage réel. Stocker une grandeur dérivable, c'est se donner l'occasion qu'elle désynchronise.
+
+**Une garantie structurelle :** un objet `Trajectory` ne peut être construit que par le planificateur, et le planificateur lève `PlanningError` plutôt que de produire une trajectoire qui viole une limite (`validate()`, appelé par `plan_path()`). Le module `robot` n'accepte **que** des `Trajectory`.
+
+Le contrôle porte sur les **échantillons réellement produits**, pas sur le modèle continu : c'est ce qui sera envoyé au robot, et c'est ce qui rattrape la simplification optimiste de l'étape 3.
 
 C'est la différence entre « il faut penser à vérifier avant d'envoyer » et « il est impossible d'envoyer quelque chose de non vérifié ». Sur une machine qui peut se casser toute seule en boucle ouverte, ça vaut le détour.
 

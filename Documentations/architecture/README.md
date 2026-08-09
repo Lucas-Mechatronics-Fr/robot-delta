@@ -1,7 +1,9 @@
 # Architecture logicielle — Robot Delta
 
 **Version :** 0.1 — **validée**, mise à jour le 2026-08-09
-**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont traitées (8 tranchées, 3 en attente d'une mesure). **Les étapes 1 et 2 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, 49 tests. Le reste (`motion`, `robot`, `server`, `viewer`) reste à écrire.
+**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont traitées (9 tranchées, 2 en attente d'une mesure). **Les étapes 1 à 3 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/`, 80 tests. Le reste (`robot`, `server`, `viewer`) reste à écrire.
+
+**Premier chiffre de cadence (2026-08-09) :** le pick-and-place de référence tient en **1,100 s**, bridé à 97 % par le plafond de confort `cartesian_speed_max` et non par les moteurs, qui plafonnent au tiers de leur vitesse. Provisoire — dépend de Q2. Détail dans [08](08-plan-de-migration.md#étape-3--la-planification-cest-la-tâche-17--faite-le-2026-08-09).
 
 Ce dossier décrit l'organisation du code qui permettra de :
 
