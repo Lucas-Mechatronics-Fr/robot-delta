@@ -71,10 +71,7 @@ Le mode autonome n'est pas une simple option à cocher : il faudrait que le firm
 
 **Sous-question :** quel pont USB-série sur ta carte — ATmega16U2 (Arduino officiel) ou CH340 (clone) ?
 
-> **Réponse :**
-> _(à remplir)_ — carte confirmée être un **clone** (pont probablement CH340, à vérifier). Test d'écho prévu **2026-08-09 matin**.
->
-> Outil prêt : `Firmware/echo_test_baudrate/echo_test_baudrate.ino` (à flasher) + `Firmware/tools/test_baudrate_250000.py --port COMx` (envoie 100 000 octets aléatoires, compte les erreurs). Pour tester le repli à 115200, reflasher le sketch avec `BAUD = 115200` et relancer le script avec `--baud 115200`.
+> **Réponse (2026-08-09) :** **250 000 baud confirmé.** Pont USB-série identifié formellement comme **CH340** (VID:PID `1A86:7523`, port COM5). Sketch `echo_test_baudrate.ino` flashé via `arduino-cli`, puis `test_baudrate_250000.py --port COM5 --baud 250000` : **100 000 octets envoyés, zéro erreur**, 23 285 o/s effectifs. On garde 250 000 baud, pas de repli à 115 200 nécessaire.
 
 ---
 
@@ -196,7 +193,7 @@ Le viewer tourne dans un navigateur, le cœur en Python. Deux choses à savoir :
 | Q1 | Rapport de réduction 11→115 ? | 🔴 | tous les chiffres de conversion |
 | Q2 | Accélération articulaire max ? | 🔴 | le planificateur (`motion/timing.py`) |
 | Q3 | Streaming ou autonome ? | 🔴 | `robot/`, le firmware, le choix de carte |
-| Q4 | 250 000 baud accepté ? | 🟠 | rien (repli sans conséquence) |
+| Q4 | 250 000 baud accepté ? | 🟠 ✅ tranchée | rien — confirmé, zéro erreur au test |
 | Q5 | Pince tout-ou-rien ou proportionnelle ? | 🟠 | CAO 4.5, électronique, budget broches |
 | Q6 | E-stop coupe la puissance ? | 🟠 | sécurité, tâche 6.3 |
 | Q7 | CAO exportée par pièce mobile ? | 🟠 | l'esthétique du viewer, tâche 4.7 |

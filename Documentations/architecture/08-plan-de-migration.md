@@ -49,8 +49,8 @@ Trente secondes. À faire avant la première ligne déplacée.
 
 | À faire | Vient de |
 |---|---|
-| `kinematics/delta.py` : IK, FK | `Simulation/delta_robot_simulation.py` L48–L107 |
-| FK analytique par trilatération | `Simulation/delta_simulation_interactive.py` L33 |
+| `kinematics/delta.py` : IK, FK | `Simulation/_archive/delta_robot_simulation.py` L48–L107 |
+| FK analytique par trilatération | `Simulation/_archive/delta_simulation_interactive.py` L33 |
 | `kinematics/workspace.py` : atteignabilité, marges, enveloppe | `is_reachable()` L109 |
 | `kinematics/jacobian.py` : d'abord par différences finies | **nouveau** |
 | `tests/test_kinematics.py` | le `__main__` existant, automatisé |
@@ -167,8 +167,9 @@ Ordre de mise en service, en reprenant les tâches 9.x :
 
 | Fichier | Devient |
 |---|---|
-| `Simulation/delta_robot_simulation.py` | **archivé** après l'étape 2 (`Simulation/_archive/`). Ne pas supprimer : c'est la référence de comparaison pour les tests. |
-| `Simulation/delta_simulation_interactive.py` | idem |
+| `Simulation/delta_robot_simulation.py` | ✅ **archivé le 2026-08-09** dans `Simulation/_archive/`. Ne pas supprimer : `tests/test_kinematics.py` recopie son IK verbatim comme référence de non-régression. |
+| `Simulation/delta_simulation_interactive.py` | ✅ idem — sa FK par trilatération est devenue l'implémentation principale. |
+| `Simulation/README.md` | ✅ **créé le 2026-08-09** : dit lequel des trois fichiers fait encore autorité, et lequel est figé. |
 | `Simulation/delta_robot_interactive.html` | **archivé** après l'étape 5. Le port JS de l'IK est repris dans `viewer/src/kinematics-preview.js`. |
 | `Simulation/*.png`, `*.gif` | **supprimés le 2026-08-09** (4,8 Mo) avant la première mise sous git, et exclus par `.gitignore`. Les notes 1.4, 1.5 et 1.6 qui les référençaient ont été mises à jour. Régénérables en relançant `delta_robot_simulation.py` — qui exige `scipy`, retiré des dépendances. |
 | `Firmware/` | **inchangé**. Le banc 1 axe reste utile (Q2, validation du protocole). |

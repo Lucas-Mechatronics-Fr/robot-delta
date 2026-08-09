@@ -1,8 +1,7 @@
 # Architecture logicielle — Robot Delta
 
-**Version :** 0.1 (proposition, non validée)
-**Date :** 2026-08-08
-**Statut :** à relire et à trancher ensemble. Rien n'est implémenté.
+**Version :** 0.1 — **validée**, mise à jour le 2026-08-09
+**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont traitées (8 tranchées, 3 en attente d'une mesure). **Les étapes 1 et 2 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, 49 tests. Le reste (`motion`, `robot`, `server`, `viewer`) reste à écrire.
 
 Ce dossier décrit l'organisation du code qui permettra de :
 
@@ -38,7 +37,7 @@ Ce dossier décrit l'organisation du code qui permettra de :
 C'est la décision structurante. Elle a trois conséquences qui expliquent presque tout le reste :
 
 **1. Une seule source de vérité pour la cinématique.**
-Aujourd'hui, la cinématique inverse existe en deux exemplaires : `Simulation/delta_robot_simulation.py` et un port JavaScript dans `Simulation/delta_robot_interactive.html`. Deux copies d'une même formule finissent *toujours* par diverger. Dans l'architecture proposée, Python est l'autorité ; le JS n'a le droit d'exister que comme aide visuelle, et un test automatique vérifie en permanence qu'il n'a pas dérivé (voir [03](03-cinematique-et-planification.md#parite-python--javascript)).
+La cinématique inverse existait en deux exemplaires : `Simulation/delta_robot_simulation.py` et un port JavaScript dans `Simulation/delta_robot_interactive.html`. Deux copies d'une même formule finissent *toujours* par diverger. **Depuis le 2026-08-09, l'autorité est `delta/kinematics/delta.py`** ; la version Python d'origine est figée dans `Simulation/_archive/` et ne sert plus qu'à prouver, par un test, que le portage n'a rien changé. Le port JS reste à faire migrer (étape 5), et il n'aura le droit d'exister que comme aide visuelle, sous surveillance d'un test de parité (voir [03](03-cinematique-et-planification.md#parite-python--javascript)).
 
 **2. « Ce que tu vois est ce que le robot fera. »**
 La simulation ne rejoue pas une approximation : elle rejoue l'objet `Trajectory` — la liste horodatée de positions — qui sera littéralement convertie en pas moteur et envoyée sur le port série. Si l'animation dure 4,2 s à l'écran, le robot met 4,2 s. C'est ce qui donne un sens à « prévisualiser avec les bonnes vitesses ».
@@ -140,7 +139,7 @@ Pour être clair sur les limites :
 
 ## État des décisions (au 2026-08-09)
 
-Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Huit sont tranchées**, trois attendent une mesure ou des chiffres — état détaillé et checklist de propagation dans [09-tracabilite.md](09-tracabilite.md).
+Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Neuf sont tranchées**, deux attendent une mesure ou des chiffres — état détaillé et checklist de propagation dans [09-tracabilite.md](09-tracabilite.md).
 
 **Les deux points durs de [06](06-limites-materielles.md) ont trouvé leur réponse :**
 
@@ -152,9 +151,10 @@ Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Huit
 | # | Sujet | Ce qui manque | Bloque |
 |---|---|---|---|
 | **Q2** | Accélération articulaire max | une **mesure** sur le banc 1 axe (balayage `accelStepsPerSec2` avec l'encodeur comme juge) | l'étape 3 de [08](08-plan-de-migration.md) peut démarrer avec la valeur d'attente, à condition de la remesurer |
-| **Q4** | 250 000 baud | un **test d'écho** de cinq minutes (outillage prêt dans `Firmware/`) | rien — le repli à 115 200 est sans conséquence |
 | **Q8** | Géométrie figée | des **chiffres**, qui découlent du bilan de couple (tâche 1.8) | rien côté logiciel : tout est en fichier de configuration |
 
-Aucune de ces trois n'empêche de commencer. Le chemin critique de [08](08-plan-de-migration.md) — étapes 1 à 4, config → cinématique → planification → protocole — ne demande ni matériel, ni CAO, ni firmware, et clôt quatre tâches du suivi de projet.
+**Q4 tranchée (2026-08-09) :** 250 000 baud confirmé par test d'écho sur le matériel réel — pont CH340, 100 000 octets, zéro erreur. Pas de repli à 115 200.
+
+Aucune de ces deux n'empêche de commencer. Le chemin critique de [08](08-plan-de-migration.md) — étapes 1 à 4, config → cinématique → planification → protocole — ne demande ni matériel, ni CAO, ni firmware, et clôt quatre tâches du suivi de projet.
 
 Deux questions ont par ailleurs fait apparaître du travail qui n'était pas au programme : un **test de charge pignon/courroie** pour valider le couple transmissible (noté en Q2), et une **mesure du courant total des trois moteurs** — l'écart entre l'estimation initiale (4-6 A) et la mesure au banc (~0,2-0,3 A sur un moteur) doit être levé avant de dimensionner quoi que ce soit, d'autant que l'alimentation disponible plafonne à 5 A (noté en Q6).

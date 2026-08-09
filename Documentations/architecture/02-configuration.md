@@ -115,7 +115,7 @@ planner:
 # --- LIAISON SÉRIE --------------------------------------------
 io:
   port: "COM5"
-  baudrate: 250000          # voir 06 : 0 % d'erreur à 16 MHz    ⚠ Q4
+  baudrate: 250000          # voir 06 : 0 % d'erreur à 16 MHz, confirmé par test d'écho (Q4)
   timeout_s: 1.0
   buffer_slots: 32          # taille du buffer côté firmware
 
@@ -132,8 +132,10 @@ masses:
   payload: 0.200            # charge utile visée, kg
 
 # --- MODÈLES 3D -----------------------------------------------
+# Reste à `false` tant que les .glb n'existent pas (Q7 : export Onshape,
+# CAO pas encore faite). Le viewer sait dessiner le robot sans modèle.
 assets:
-  enabled: true
+  enabled: false
   path: "assets/delta_v1"
   anchors: "assets/delta_v1/anchors.yaml"
 ```

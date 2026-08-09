@@ -88,7 +88,7 @@ Un détail qui a des conséquences réelles. L'UART de l'AVR dérive son horloge
 
 En 8N1, l'échantillonnage se désynchronise au-delà d'environ 2,5 % d'écart cumulé entre les deux extrémités. À 115 200, on consomme déjà 2,1 % de ce budget rien qu'avec l'Arduino — ça fonctionne, mais sans marge pour la dérive thermique ou un câble médiocre.
 
-**250 000 baud est exact et parfaitement supporté** par les ponts USB-série (CH340, ATmega16U2). C'est ce que fait Marlin par défaut, pour cette raison exacte. Aucune raison de s'en priver — mais à confirmer sur ton exemplaire de carte (**Q4**), les clones étant inégaux.
+**250 000 baud est exact et parfaitement supporté** par les ponts USB-série (CH340, ATmega16U2). C'est ce que fait Marlin par défaut, pour cette raison exacte. **Confirmé sur cet exemplaire (Q4) :** pont CH340 (VID:PID `1A86:7523`), test d'écho de 100 000 octets à 250 000 baud, zéro erreur.
 
 ---
 

@@ -94,10 +94,17 @@ Robot Delta/
 │  ├─ test_protocol.py
 │  └─ test_client_with_fake.py
 │
-├─ Firmware/                     ← EXISTANT, inchangé (phase 7 à venir)
-├─ Documentations/               ← EXISTANT
-├─ ProjectTracker/               ← EXISTANT
-├─ Simulation/                   ← EXISTANT, à archiver après migration
+├─ Firmware/                     ← firmware Arduino + ses outils hôte
+│  └─ tools/                     outils qui PARLENT au firmware (série)
+│                                  ≠ tools/ racine, qui outille le logiciel PC
+├─ Documentations/
+│  ├─ architecture/              ce dossier
+│  ├─ notes/                     notes techniques datées
+│  └─ refs/                      datasheets, brochages, docs constructeur
+├─ ProjectTracker/               suivi des phases
+├─ Simulation/                   ← LEGACY, voir son README.md
+│  ├─ _archive/                  code d'origine, figé (référence de test)
+│  └─ delta_robot_interactive.html   encore utile jusqu'à l'étape 5
 │
 ├─ pyproject.toml                dépendances + `pip install -e .`
 └─ README.md

@@ -94,6 +94,8 @@ masses:
   payload: 0.200            # charge utile visee
 
 # --- MODELES 3D -----------------------------------------------
+# Passera a true quand les .glb existeront (Q7 : export Onshape, CAO
+# pas encore faite). Le viewer sait dessiner le robot sans modele.
 assets:
   enabled: false
   path: "assets/delta_v1"
