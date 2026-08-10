@@ -33,11 +33,12 @@ revision: "0.1-provisoire"
 # --- GÉOMÉTRIE ------------------------------------------------
 # Convention : origine au centre du plateau fixe, Z vers le haut,
 # donc l'espace de travail est à Z négatif.
+# FIGÉE le 2026-08-10 (réponse à Q8), déduite du couple moteur mesuré.
 geometry:
   base_radius: 150.0        # Rb — centre base → axe d'articulation moteur
   effector_radius: 50.0     # Re — centre plateau mobile → point d'attache
-  upper_arm: 200.0          # L1 — bras entraîné par le moteur
-  forearm: 400.0            # L2 — tige de parallélogramme
+  upper_arm: 120.0          # L1 — bras entraîné par le moteur
+  forearm: 300.0            # L2 — tige de parallélogramme
   arm_angles: [0.0, 120.0, 240.0]   # position des 3 bras autour de Z
 
 # --- AXES -----------------------------------------------------
@@ -75,20 +76,20 @@ transmission:
 
 # --- LIMITES --------------------------------------------------
 # Les limites ARTICULAIRES sont les vraies au sens physique : c'est le
-# moteur qui décroche, pas l'effecteur. Mais voir l'avertissement plus
-# bas — avec la géométrie provisoire actuelle, ce sont les plafonds
-# cartésiens qui brident en pratique.
+# moteur qui décroche, pas l'effecteur. Depuis le gel de la géométrie
+# (2026-08-10), elles redeviennent limitantes par endroits — voir
+# l'avertissement sous les plafonds cartésiens.
 limits:
   joint_speed_max: 300.0    # °/s — 50 RPM sortie, validé tâche 3.9
   joint_accel_max: 2000.0   # °/s² — ⚠ NON MESURÉ, valeur d'attente — Q2
   joint_jerk_max: null      # optionnel, non utilisé en v1
 
-  # Plafonds cartésiens. ATTENTION : avec la géométrie provisoire
-  # actuelle, ce sont EUX qui brident partout, pas les moteurs
-  # (mesure du 2026-08-09, voir 03). σ_max ne descend jamais sous
-  # 745 mm/s ni l'accélération admissible sous 4970 mm/s² dans le
-  # volume déclaré. Il y a donc un facteur ~1,5 de performance
-  # inexploité, à récupérer une fois la géométrie figée (Q8).
+  # Plafonds cartésiens. ⚠ CE COMMENTAIRE A ÉTÉ INVERSÉ le 2026-08-10.
+  # Avant le gel de la géométrie (L1=200/L2=400), σ_max ne descendait
+  # jamais sous 745 mm/s : les plafonds bridaient partout et les moteurs
+  # n'étaient jamais limitants. AVEC LA GÉOMÉTRIE FIGÉE (L1=120/L2=300),
+  # σ_max descend à 487 mm/s, donc SOUS le plafond de 500 : les moteurs
+  # redeviennent limitants par endroits. Détail et chiffres dans 03.
   cartesian_speed_max: 500.0    # mm/s
   cartesian_accel_max: 3000.0   # mm/s²
 
@@ -101,9 +102,9 @@ limits:
 # strictement inclus dans l'espace atteignable, avec une marge.
 workspace:
   shape: "cylinder"
-  radius: 120.0
-  z_min: -500.0
-  z_max: -380.0
+  radius: 120.0         # plus grand cylindre exploitable à L1=120 / L2=300
+  z_min: -315.0         # obtenu par balayage d'atteignabilité (2026-08-10)
+  z_max: -250.0         # 65 mm de course verticale utile
   angle_margin: 3.0     # °, on refuse tout point à moins de 3° d'une butée
 
 # --- PLANIFICATION --------------------------------------------
@@ -125,11 +126,14 @@ io:
 # ne connaît pas la dynamique, c'est un choix assumé (voir le README).
 # ⚠ Valeurs ESTIMÉES — aucune pesée, aucune CAO. À remplacer dès que les
 #   pièces existent : c'est ce qui donnera sa valeur au bilan.
+#   Révisées le 2026-08-09 : ce sont désormais des OBJECTIFS que la CAO
+#   devra tenir, pas des estimations d'observateur (voir sous le bloc).
 masses:
-  upper_arm: 0.150          # un bras supérieur, kg
-  forearm_pair: 0.060       # une paire d'avant-bras, kg
-  platform: 0.200           # plateau mobile nu, kg
-  payload: 0.200            # charge utile visée, kg
+  upper_arm: 0.060          # un bras supérieur, kg
+  forearm_pair: 0.0225      # une paire d'avant-bras, kg (30 g à L2=400
+                            # → 22,5 g à L2=300, masse ∝ longueur)
+  platform: 0.080           # plateau mobile nu, kg
+  payload: 0.050            # charge utile — RÉSULTAT, figé le 2026-08-10
 
 # --- MODÈLES 3D -----------------------------------------------
 # Reste à `false` tant que les .glb n'existent pas (Q7 : export Onshape,
@@ -138,6 +142,44 @@ assets:
   enabled: false
   path: "assets/delta_v1"
   anchors: "assets/delta_v1/anchors.yaml"
+```
+
+---
+
+## Le bloc `masses` : des objectifs, et un résultat
+
+Ce bloc mérite d'être lu autrement que les autres. Ailleurs dans ce fichier, une valeur décrit le robot ; ici, trois valeurs le **contraignent** et une quatrième en **découle**.
+
+**`upper_arm`, `forearm_pair`, `platform` sont des objectifs de conception.** Le couple requis suit les masses quasi linéairement : chaque gramme économisé sur le plateau se paie directement en couple moteur. Si la CAO (tâche 4.2) ne tient pas ces valeurs, le bilan est à refaire **avant** de commander quoi que ce soit. Les valeurs d'origine (bras 150 g, avant-bras 60 g, plateau 200 g) coûtaient 69 % du budget rien qu'en structure ; les actuelles en coûtent nettement moins.
+
+**`payload` n'est pas une donnée d'entrée.** C'est ce qui reste une fois la structure portée, donc un résultat qui se déduit du couple utilisable — c'est l'ordre de travail acté en réponse à [Q8](07-questions-ouvertes.md#-q8--quand-les-paramètres-géométriques-seront-ils-figés-) : partir du couple, en déduire la géométrie et la charge, jamais l'inverse.
+
+### Le chiffre qui gouverne tout : 32,6 mN·m
+
+Mesuré au banc 1 axe le 2026-08-09 (note [3.10](../notes/3.10-couple-utilisable-banc-charge.md)) :
+
+| Grandeur | Valeur |
+|---|---|
+| Couple de **maintien**, à l'arrêt | 0,093 N·m au moteur |
+| Couple **utilisable**, en mouvement | **0,0326 N·m au moteur** |
+| Rapport utilisable / maintien | **0,35** |
+
+> ⚠ **Le couple de maintien n'est pas une réserve exploitable.** On n'en utilise que 35 %. Dimensionner un moteur sur son couple catalogue sans appliquer ce facteur conduit à une erreur d'un facteur 3. C'est ce qui a fait croire, pendant une demi-journée, que la géométrie L1 = 200 était tenable.
+
+La valeur retenue est la **borne démontrée**, pas une interpolation : 300 g à 110 mm tenus 20 cycles sans perte de pas, 363 g décrochent.
+
+Avec la géométrie figée (L1 = 120, L2 = 300) et l'espace de travail déclaré, le bilan donne **0,026 N·m requis pour 50 g de charge**, soit **80 % du disponible** — 20 % de marge.
+
+| Charge utile | Couple requis | Ratio |
+|---|---|---|
+| 0 g | 0,022 N·m | 0,67× |
+| **50 g (retenu)** | **0,026 N·m** | **0,80×** |
+| 105 g | 0,0326 N·m | 1,00× — limite |
+
+**Règle de dimensionnement, transposable à tout moteur candidat :**
+
+```
+   couple de maintien catalogue requis  =  couple requis / 0,35
 ```
 
 ---
@@ -159,8 +201,12 @@ Avec les valeurs ci-dessus :
 | vitesse max après `safety_factor` | `× 0,9` | 12 545 pas/s |
 | accélération max en pas/s² (brute) | `2000 × 46,465` | 92 930 pas/s² |
 | accélération max après `safety_factor` | `× 0,9` | 83 636 pas/s² |
-| longueur bras tendu | `L1 + L2` | 600 mm |
+| longueur bras tendu | `L1 + L2` | 420 mm |
 | résolution angulaire | `1 / 46,465` | 0,0215 ° |
+| origine du comptage de pas | `home_offset` de chaque axe, en rad | 0,0 (à mesurer, tâche 9.2) |
+| sens de comptage | `direction` de chaque axe | +1, +1, +1 |
+
+**La convention du pas zéro** (tranchée le 2026-08-09) : **le pas 0 correspond à l'angle `home_offset`**. C'est ce qui rend cohérents le compteur du firmware — qui se remet à zéro au déclenchement du fin de course — et `motion/stepgen.py`, qui convertit un angle absolu en position absolue en pas. `direction` porte le sens de câblage du moteur ; il n'intervient qu'à cet endroit, jamais dans la cinématique, qui travaille en angles physiques.
 
 **Deux remarques importantes sur ces chiffres.**
 
@@ -187,15 +233,17 @@ Avec les valeurs ci-dessus :
 
 > **Le contrôle « espace de travail entièrement atteignable » mérite un mot.** Il coûte une seconde au démarrage et il attrape la classe d'erreurs la plus pénible : celle où tout marche jusqu'au jour où tu poses un point dans un coin, et où le robot s'arrête au milieu d'un cycle. Mieux vaut échouer au chargement, dans le calme.
 
-En cas d'échec, le message doit dire quoi faire :
+En cas d'échec, le message doit dire quoi faire (exemple de forme, chiffres illustratifs) :
 
 ```
 configs/delta_v1.yaml : espace de travail non entièrement atteignable.
   Le point (120,0 ; 0,0 ; -380,0) demande un angle de -24,7° sur l'axe A1,
   hors de la plage [-20,0 ; 90,0].
-  → réduire workspace.radius sous 108 mm, ou remonter workspace.z_max,
+  → réduire workspace.radius, ou remonter workspace.z_max,
     ou revoir la géométrie (geometry.upper_arm / geometry.forearm).
 ```
+
+> Avec la géométrie figée le 2026-08-10, le volume déclaré passe ce contrôle, mais **de justesse** : le coin `(120 ; 0 ; -250)` ne conserve que **0,2°** au-delà de la marge de 3°. C'est le point à surveiller si la géométrie réelle s'écarte du nominal — une tolérance de fabrication de quelques dixièmes de degré suffit à le faire basculer.
 
 ---
 

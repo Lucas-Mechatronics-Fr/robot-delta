@@ -11,7 +11,7 @@ Ce document chiffre ce que le matériel actuel (**Arduino Uno + CNC Shield V3 + 
 | Génération des pas (CPU) | 🟢 marge ≈ 3× |
 | RAM pour le buffer | 🟢 ≈ 40 % libre à 32 emplacements |
 | Débit série | 🟢 10 % d'occupation à 250 000 baud |
-| Réserve du buffer face à Windows | 🟠 160 ms — à mesurer |
+| Réserve du buffer face à Windows | 🟢 **mesuré (2026-08-09) : occupation minimale 94 %** |
 | **Broche pour la pince** | 🟢 **résolu (Q5) : électro-aimant tout-ou-rien sur D12** |
 | **Arrêt d'urgence sur RST** | 🔴 **ne coupe pas la puissance moteur — solution actée (Q6), câblage à faire (tâche 6.3)** |
 
@@ -72,9 +72,11 @@ La Flash (32 ko) n'est pas un sujet : GRBL, bien plus riche, y tient.
 | Grandeur | Valeur |
 |---|---|
 | Descendant (segments) | 200/s × 13 o = **2 600 o/s** |
-| Montant (ACK) | 200/s × 7 o = **1 400 o/s** |
+| Montant (ACK) | 200/s × 8 o = **1 600 o/s** |
 | Capacité à 250 000 baud (8N1) | 25 000 o/s |
 | **Occupation** | **~10 % descendant, ~6 % montant** |
+
+> La ligne montante annonçait 7 octets par `ACK` : l'octet `LEN` était oublié dans le décompte. Corrigé le 2026-08-09 à l'implémentation du protocole. L'occupation reste inchangée à l'arrondi près (6,4 %).
 
 ### Le choix du débit : 250 000 plutôt que 115 200
 
@@ -92,15 +94,30 @@ En 8N1, l'échantillonnage se désynchronise au-delà d'environ 2,5 % d'écart c
 
 ---
 
-## 🟠 Réserve du buffer : 160 ms face à Windows
+## 🟢 Réserve du buffer : 160 ms face à Windows — mesuré
 
 32 emplacements × 5 ms = **160 ms d'avance** sur le mouvement.
 
-C'est le point faible connu de l'architecture « le PC calcule tout ». Windows n'est pas un système temps réel : un antivirus, une indexation de disque ou un ramasse-miettes Python peuvent geler un thread plus longtemps que ça.
+C'était le point faible connu de l'architecture « le PC calcule tout ». Windows n'est pas un système temps réel : un antivirus, une indexation de disque ou un ramasse-miettes Python peuvent geler un thread plus longtemps que ça.
 
-Les parades sont listées en [05](05-communication-robot.md#le-dimensionnement-et-le-vrai-risque). Le comportement en cas de vidage est **sûr** (décélération contrôlée, aucun pas perdu, reprise possible) — c'est un incident de production, pas un incident de sécurité.
+**Mesure du 2026-08-09** (`tools/bench_stream.py`, ce PC, pick-and-place de référence, 220 segments, 12 passes) :
 
-**Ce qu'il faut faire avant de conclure :** lancer `tools/bench_stream.py` sur ton PC **Windows** (cible confirmée, Q11), sur une session longue, en usage normal, et regarder l'occupation minimale observée. C'est une mesure de dix minutes qui remplace une discussion d'une heure. Si la réserve descend sous 50 %, allonger les segments à 10 ms (320 ms de réserve) coûte une ligne de config.
+| Condition | Occupation minimale du buffer | Écart d'horaire |
+|---|---|---|
+| usage normal | **94 %** (30/32 emplacements) | +38 ms |
+| pause de 50 ms injectée en plein mouvement | **69 %** (22/32) | +39 ms |
+
+Le buffer ne descend jamais à plus de deux emplacements sous le plein en marche normale. Une pause délibérée de 50 ms coûte exactement les 10 emplacements attendus (50 ms / 5 ms) et reste très au-dessus du seuil de 50 %. **La réserve de 160 ms est confortable sur cette machine** ; le verdict 🟠 passe au vert.
+
+Trois précautions avant de considérer l'affaire close :
+
+- La mesure est faite **contre `fake.py`**, donc sans la latence USB réelle (0,5 à 2 ms par aller-retour sur Windows). Elle mesure la capacité du PC à produire et à écrire, pas la liaison — qui, elle, a été mesurée séparément à 23 271 o/s pour 2 600 o/s nécessaires.
+- Elle est **propre à ce PC** (Q11 : Windows uniquement, cette machine). À refaire si la cible change.
+- Elle a été prise **sans session longue ni charge de fond réelle**. Le vrai test est de la relancer un jour où l'antivirus se réveille — d'où le drapeau `--charge`, qui simule ce cas.
+
+L'écart d'horaire de +38 ms est constant et n'est pas une dérive : c'est le coût fixe de la poignée de main et du remplissage initial du buffer, payé une fois avant que le mouvement ne démarre.
+
+Le comportement en cas de vidage reste **sûr** (décélération contrôlée, aucun pas perdu) — c'est un incident de production, pas de sécurité. Si un jour la réserve descend sous 50 %, allonger les segments à 10 ms (320 ms de réserve) coûte une ligne de config.
 
 ---
 

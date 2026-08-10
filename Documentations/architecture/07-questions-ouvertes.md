@@ -35,10 +35,17 @@ Une accélération trop optimiste provoque un décrochage **au démarrage de cha
 
 **Attention à un piège :** l'accélération admissible dépend de l'inertie entraînée. Le banc à vide donnera une valeur optimiste par rapport au robot complet, avec ses bras, son plateau et sa charge utile. Prévoir une marge, puis remesurer sur le robot monté (tâche 9.x).
 
-> **Réponse :**
-> _(à remplir — mesure à planifier ensemble, sur le banc 1 axe)_
+> **Réponse : toujours ouverte, mais le contexte a changé (2026-08-10).**
 >
-> **Note (2026-08-08) :** en préparant cette mesure, un second test apparaît nécessaire — un **test de charge sur l'ensemble pignon/courroie** pour valider le couple disponible et dimensionner le robot (choix moteur/réduction). Distinct de la mesure d'accélération à vide : celle-ci valide *jusqu'où on peut accélérer*, celle-là valide *ce que la transmission peut réellement transmettre en couple*. À planifier avec la même session banc.
+> **Ce qui a été mesuré (note [3.10](../notes/3.10-couple-utilisable-banc-charge.md)) :** l'accélération **n'était pas** le facteur limitant des décrochages observés au banc chargé. À charge et vitesse identiques, passer de 1 076 °/s² à 200 °/s² — un facteur 5,4 — donne un écart identique **à la deuxième décimale**. C'est le couple de gravité seul qui décrochait.
+>
+> Cela ne mesure pas `joint_accel_max` pour autant : ça montre seulement que 200 et 1 076 °/s² sont tous deux *au-dessus* de ce que le couple disponible permettait à cette charge. **La valeur de 2 000 °/s² reste une valeur d'attente inventée.**
+>
+> **Et elle est devenue plus critique.** Avec L1 = 120 mm, la même vitesse cartésienne demande plus de rotation articulaire : sur le pick-and-place de référence, l'accélération articulaire de pointe atteint **1 543 °/s², soit 77 % des 2 000** — contre une marge bien plus large avec L1 = 200. Le planificateur travaille donc près d'une limite non mesurée.
+>
+> **Mesure à faire :** commande `B` du banc (balayage d'accélération, note [3.11](../notes/3.11-acceleration-max-sous-charge.md)), à une charge représentative de la géométrie figée. L'outillage est en place.
+>
+> **Note (2026-08-08), close :** le **test de charge pignon/courroie** évoqué ici a été fait le 2026-08-09. La courroie et la liaison poulie/arbre sont **hors de cause** — chute d'un bloc sans cliquetis, et poulie 11 dents collée sur l'arbre, donc aucune vis de pression en jeu.
 
 ---
 
@@ -136,13 +143,46 @@ Prévu dès le départ, ça ne coûte rien (c'est une case à cocher à l'export
 
 ## 🟢 Q8 — Quand les paramètres géométriques seront-ils figés ?
 
-Tâche 2.2, toujours en « todo ». Les valeurs actuellement dans le code (Rb = 150, Re = 50, L1 = 200, L2 = 400) sont explicitement des exemples — l'en-tête de `delta_robot_simulation.py` le dit : *« À ADAPTER »*.
+Tâche 2.2. Les valeurs d'origine (Rb = 150, Re = 50, L1 = 200, L2 = 400) étaient explicitement des exemples — l'en-tête de `delta_robot_simulation.py` le disait : *« À ADAPTER »*. **Elles ne le sont plus depuis le 2026-08-10, voir la réponse en bas de section.**
 
 **Ce n'est pas bloquant** — c'est justement l'intérêt de tout mettre en fichier de configuration. Mais tant que ces valeurs bougent, aucun chiffre de temps de cycle, d'espace de travail ou de bilan de couple n'a de sens durable.
 
 **Sous-question, à l'envers :** quels sont la **course XY/Z utile**, la **charge utile** et la **cadence** visées (tâche 2.1) ? Ce sont ces exigences qui devraient déterminer la géométrie, pas l'inverse. Le logiciel peut aider : une fois `kinematics` et `workspace` en place, balayer des combinaisons (Rb, Re, L1, L2) et retenir celles qui couvrent la course voulue avec la meilleure marge angulaire est un calcul de quelques minutes.
 
-> **Réponse (2026-08-08) :** reste ouverte sur les chiffres, mais la **méthode** est actée : partir du **couple utilisable des moteurs** (tâche 1.8, bilan de couple), et en déduire la **charge utile** qui laisse un **reach** acceptable — plutôt que de fixer le reach en premier et découvrir après coup qu'il n'est pas tenable en couple. Ordre cohérent avec le suivi de projet, où 1.8 est déjà marquée prioritaire et alimente directement 2.1 (cahier des charges).
+> **Méthode actée (2026-08-08) :** partir du **couple utilisable des moteurs** (tâche 1.8, bilan de couple), et en déduire la **charge utile** qui laisse un **reach** acceptable — plutôt que de fixer le reach en premier et découvrir après coup qu'il n'est pas tenable en couple.
+>
+> ---
+>
+> **TRANCHÉE (2026-08-10). Géométrie figée :**
+>
+> | Paramètre | Avant | **Retenu** |
+> |---|---|---|
+> | `upper_arm` (L1) | 200 mm | **120 mm** |
+> | `forearm` (L2) | 400 mm | **300 mm** |
+> | `base_radius` (Rb) | 150 mm | 150 mm (inchangé) |
+> | `effector_radius` (Re) | 50 mm | 50 mm (inchangé) |
+> | Espace de travail | r 120, Z −500→−380 | **r 120, Z −315→−250** (65 mm de course) |
+> | Charge utile | 200 g (supposée) | **50 g (déduite)** |
+>
+> **Le point de départ est une mesure, pas une hypothèse.** Le banc 1 axe chargé (note [3.10](../notes/3.10-couple-utilisable-banc-charge.md)) donne un **couple moteur utilisable de 0,0326 N·m** — la borne démontrée (300 g à 110 mm tenus 20 cycles ; 363 g décrochent), pas une interpolation.
+>
+> **Le facteur qui a tout décidé :** `utilisable / maintien = 0,35`. Le couple de maintien mesuré (0,093 N·m) n'est pas exploitable ; s'y fier faisait croire la géométrie L1 = 200 tenable alors qu'elle ne permettait **aucune charge utile**.
+>
+> **Contrainte assumée :** les moteurs (42BYTGH425) sont **de récupération** et l'utilisateur souhaite les conserver. La géométrie a donc été adaptée au moteur, et non l'inverse. Un NEMA17 de 40 mm (0,4 N·m de maintien) aurait permis de garder L1 = 200 avec une large marge — option écartée sciemment.
+>
+> **Bilan avec la géométrie retenue :** 0,026 N·m requis pour 50 g, soit **80 % du disponible** (20 % de marge). Temps de cycle **1,019 s** sur le pick-and-place de référence, contre 1,100 s avant : la vitesse est préservée, ce qui était la contrainte posée.
+>
+> **Arbitrage L2.** Raccourcir L2 réduit la hauteur utile mais achète de la marge de couple, de la compacité et de la rigidité :
+>
+> | L2 | Hauteur utile à r = 120 | Marge à 50 g |
+> |---|---|---|
+> | 400 mm | 90 mm | 8 % |
+> | 350 mm | 80 mm | 14 % |
+> | **300 mm** | **65 mm** | **20 %** |
+>
+> 300 mm retenu : 8 % de marge sur des masses qui ne sont encore que des **objectifs de conception** était jugé trop mince.
+>
+> **Ce qui reste à confirmer :** les masses (bras 60 g, paire d'avant-bras 22,5 g, plateau 80 g) sont des objectifs que la CAO (tâche 4.2) devra tenir. Le couple requis leur étant quasi proportionnel, **tout dépassement se paie directement sur la charge utile** — à 20 % de marge, une structure 20 % plus lourde annule la charge utile.
 
 ---
 
@@ -197,7 +237,7 @@ Le viewer tourne dans un navigateur, le cœur en Python. Deux choses à savoir :
 | Q5 | Pince tout-ou-rien ou proportionnelle ? | 🟠 | CAO 4.5, électronique, budget broches |
 | Q6 | E-stop coupe la puissance ? | 🟠 | sécurité, tâche 6.3 |
 | Q7 | CAO exportée par pièce mobile ? | 🟠 | l'esthétique du viewer, tâche 4.7 |
-| Q8 | Géométrie figée quand ? | 🟢 | rien (tout est en config) |
+| Q8 | Géométrie figée quand ? | 🟢 ✅ tranchée | rien — L1=120, L2=300, charge 50 g |
 | Q9 | Type de fin de course ? | 🟠 | répétabilité du homing |
 | Q10 | Orientation de l'effecteur ? | 🟢 | toute l'architecture si la réponse est oui |
 | Q11 | PC cible, empaquetage ? | 🟢 | rien |

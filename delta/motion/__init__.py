@@ -18,6 +18,14 @@ from .path import (
     circle_path,
     corner_radius,
 )
+from .stepgen import (
+    DURATION_MAX_US,
+    DURATION_MIN_US,
+    StepProgram,
+    StepSegment,
+    joint_steps,
+    to_steps,
+)
 from .timing import Profile, forward_backward, integrate_time, plan_profile
 from .trajectory import (
     PlanResult,
@@ -34,12 +42,16 @@ __all__ = [
     "BINDING_CORNER",
     "BINDING_CURVATURE",
     "CompositePath",
+    "DURATION_MAX_US",
+    "DURATION_MIN_US",
     "LimitCurve",
     "LineSegment",
     "Path",
     "PlanResult",
     "PlanningError",
     "Profile",
+    "StepProgram",
+    "StepSegment",
     "Trajectory",
     "blend_corners",
     "circle_path",
@@ -47,10 +59,12 @@ __all__ = [
     "forward_backward",
     "integrate_time",
     "joint_ratio",
+    "joint_steps",
     "limit_curve",
     "plan_path",
     "plan_profile",
     "plan_waypoints",
     "sample_trajectory",
+    "to_steps",
     "validate",
 ]

@@ -46,7 +46,8 @@ def test_derived_matches_documentation():
     assert der.angular_resolution_deg == pytest.approx(0.0215, abs=1e-4)
     assert der.joint_speed_max_steps_s_raw == pytest.approx(13939, abs=1)
     assert der.joint_speed_max_steps_s == pytest.approx(12545, abs=1)
-    assert der.max_reach == pytest.approx(600.0)
+    # L1 + L2, geometrie figee le 2026-08-10 (Q8) : 120 + 300.
+    assert der.max_reach == pytest.approx(420.0)
 
 
 def test_derived_units_are_consistent():

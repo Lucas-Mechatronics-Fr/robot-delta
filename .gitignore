@@ -25,6 +25,12 @@ position_capture.png
 figures/
 *.csv
 
+# EXCEPTION : les releves du banc 1 axe. Ce sont des mesures physiques,
+# irremplacables - les regenerer demanderait de remonter le banc et de
+# refaire la manip. Sans cette ligne, seuls les .log etaient versionnes
+# et les .csv (qui portent les chiffres) disparaissaient silencieusement.
+!documentations/notes/data/*.csv
+
 # Viewer — dependance deposee, pas du code source du projet
 viewer/vendor/
 

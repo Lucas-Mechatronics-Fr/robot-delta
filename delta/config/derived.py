@@ -50,6 +50,17 @@ class Derived:
     angle_min_rad: np.ndarray
     angle_max_rad: np.ndarray
 
+    # --- reference du comptage de pas, dans l'ordre des axes ---
+    home_offset_rad: np.ndarray
+    direction: np.ndarray
+    # Convention, tranchee le 2026-08-09 : LE PAS 0 CORRESPOND A L'ANGLE
+    # home_offset. C'est ce qui rend coherents la prise d'origine du
+    # firmware (qui remet son compteur a zero au declenchement du fin de
+    # course) et motion/stepgen.py (qui convertit un angle absolu en
+    # position absolue en pas). `direction` porte le sens de cablage du
+    # moteur : il n'apparait qu'ici et dans stepgen, jamais dans la
+    # cinematique, qui travaille en angles physiques.
+
     def summary_rows(self) -> list[tuple[str, str]]:
         """Lignes (libelle, valeur) pour l'affichage de `delta check`."""
         rows = [
@@ -105,4 +116,6 @@ def derive(cfg: RobotConfig) -> Derived:
         arm_angles_rad=arm_angles_rad,
         angle_min_rad=np.deg2rad([a.angle_min for a in cfg.axes]),
         angle_max_rad=np.deg2rad([a.angle_max for a in cfg.axes]),
+        home_offset_rad=np.deg2rad([a.home_offset for a in cfg.axes]),
+        direction=np.asarray([a.direction for a in cfg.axes], dtype=float),
     )

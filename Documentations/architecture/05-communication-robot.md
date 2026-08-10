@@ -4,6 +4,10 @@ Retour au [README](README.md).
 
 Ce document est la spécification de la **tâche 8.1** (« définir le protocole série : format de commande, acquittement, contrôle de flux »). Le firmware n'est pas dans le périmètre, mais le contrat qu'il devra respecter est ici entièrement défini.
 
+> **Implémenté le 2026-08-09** — tout le côté PC existe : `protocol.py`, `fake.py`, `transport.py`, `client.py`, plus `motion/stepgen.py` et `tools/bench_stream.py`. 94 tests. **L'autorité est désormais le code**, ce document en est la description. Les points que cette spécification laissait implicites, et qu'il a fallu trancher pour que le code existe, sont signalés par 🔧 dans les sections concernées : c'est le contrat que le firmware devra respecter.
+>
+> `transport.py` a été validé **contre du matériel réel** (Uno + CH340 sur COM5, sketch `echo_test_baudrate.ino`) : 200 trames `SEGMENT` en aller-retour sans erreur de CRC, 100 000 octets à 23 271 o/s, et `read()` qui rend la main en 0,03 ms. Le protocole lui-même, lui, n'a pas encore vu de matériel — le firmware 3 axes n'existe pas.
+
 ---
 
 ## Le choix structurant : qui calcule quoi ?
@@ -42,6 +46,12 @@ Binaire, à trames délimitées. Identique dans les deux sens.
 
 - `SEQ` s'incrémente à chaque trame et repasse à 0 après 255. Avec un buffer de 32 emplacements, aucune ambiguïté possible.
 - **Pas d'échappement d'octets.** L'octet 0xA5 peut apparaître dans les données ; comme `LEN` est connu, le récepteur lit un nombre fixe d'octets et vérifie le CRC. Si le CRC échoue, il se resynchronise en cherchant le prochain 0xA5. C'est plus simple à écrire, et plus rapide, que du *byte stuffing*.
+
+🔧 **Boutisme : petit-boutiste, partout.** Ce document donnait les offsets sans préciser l'ordre des octets — impossible à laisser flou, les deux implémentations auraient divergé silencieusement. Petit-boutiste est le natif de l'AVR : le firmware peut faire un `memcpy` direct dans ses structures, sans inversion, et Python n'a qu'à écrire `<` dans ses formats `struct`.
+
+🔧 **`LEN` est plafonné à 64**, alors qu'un octet en autoriserait 255. Raison : un décodeur tombé sur un faux 0xA5 lit un `LEN` aléatoire. Avec une borne à 255, il attend jusqu'à 255 octets qui n'arriveront jamais avant de comprendre ; avec une borne à 64, il rejette l'en-tête immédiatement. Aucune trame définie ne dépasse 18 octets de charge utile.
+
+🔧 **Point de reprise après un CRC faux : l'octet *suivant* le 0xA5 fautif**, jamais la fin de la trame supposée. Une trame tronquée dont le `LEN` déborde sur les trames d'après doit rendre ces octets, sinon une seule perturbation en fait disparaître trois. C'est le comportement figé par `test_une_trame_tronquee_ne_mange_pas_les_suivantes`.
 
 > **Pourquoi du binaire plutôt que du texte façon G-code ?** Pour la compacité, mais surtout pour le CRC. Une ligne de texte tronquée par un parasite se lit comme une ligne valide et différente — le robot exécute alors un mouvement que personne n'a demandé. Un CRC transforme cette faute silencieuse en erreur détectée. Sur une machine qui bouge, ça vaut la complexité supplémentaire.
 >
@@ -100,10 +110,37 @@ Dimensionnement, avec `sample_period_ms: 5` et la vitesse max de 13 939 pas/s :
 | `0x81` | `NAK` | 2 o : `seq`, `code_erreur` |
 | `0x82` | `STATUS` | 18 o : `état`, `drapeaux`, 3 × int32 position, `emplacements_libres`, `seg_courant` |
 | `0x83` | `EVENT` | 2 o : `code_événement`, `donnée` |
-| `0x84` | `INFO` | version protocole, version firmware, nb d'axes, taille buffer |
-| `0x85` | `LOG` | chaîne ASCII (diagnostic) |
+| `0x84` | `INFO` | 5 o : version protocole, firmware majeur, firmware mineur, nb d'axes, taille buffer |
+| `0x85` | `LOG` | chaîne ASCII (diagnostic), 64 octets au plus |
 
-**Chaque `SEGMENT` reçu déclenche un `ACK`.** Coût amont : 200 × 7 = 1 400 o/s. Sans importance.
+**Chaque `SEGMENT` reçu déclenche un `ACK`.** Coût amont : 200 × 8 = **1 600 o/s**. Sans importance.
+
+> Ce document annonçait 7 octets par `ACK` : il oubliait l'octet `LEN`. Une trame `ACK` fait 4 (en-tête) + 3 (charge) + 1 (CRC) = **8 octets**. Corrigé le 2026-08-09, le chiffre reste négligeable devant les 250 000 baud.
+
+🔧 **Découpage de `STATUS`.** Le total de 18 octets était annoncé sans les largeurs de champ, et la somme naïve n'en fait que 16. Les deux octets manquants vont aux deux seuls champs qui peuvent les absorber :
+
+```
+ offset  taille  champ                type
+   0       1     état                 uint8   (voir machine d'état)
+   1       2     drapeaux             uint16
+   3      12     position             3 x int32   pas, depuis l'origine
+  15       1     emplacements_libres  uint8
+  16       2     seg_courant          uint16      compteur modulo 65 536
+```
+
+🔧 **Codes de `NAK`.** Le champ était déclaré sans être énuméré :
+
+| Code | Nom | Quand |
+|---|---|---|
+| `0x01` | `BAD_LENGTH` | `LEN` ne correspond pas au type reçu |
+| `0x02` | `UNKNOWN_TYPE` | `TYPE` inconnu du firmware |
+| `0x03` | `BUFFER_FULL` | `SEGMENT` reçu sans emplacement libre |
+| `0x04` | `BAD_STATE` | commande interdite dans l'état courant |
+| `0x05` | `BAD_PARAM` | valeur hors domaine (`duration_us`, numéro d'axe…) |
+
+**Une erreur de CRC en réception ne produit pas de `NAK` mais un `EVENT 0x05`** : la trame étant abîmée, son `SEQ` n'est pas fiable — on ne saurait pas quoi mettre dans le `NAK`. La donnée de l'événement porte le nombre d'erreurs depuis le dernier envoi.
+
+**Toute commande acceptée est acquittée**, pas seulement `SEGMENT` — sinon le PC ne peut pas confirmer un `HOME` ou un `MOTORS`. Les deux exceptions sont `GET_INFO` et `GET_STATUS`, dont la réponse *est* l'acquittement.
 
 ### Codes d'événement
 
@@ -113,7 +150,7 @@ Dimensionnement, avec `sample_period_ms: 5` et la vitesse max de 13 939 pas/s :
 | `0x02` | limite logicielle d'angle franchie | idem |
 | `0x03` | **buffer vidé en cours de mouvement** | voir plus bas |
 | `0x04` | homing terminé | passage en `READY` |
-| `0x05` | erreur de CRC en réception | retransmission |
+| `0x05` | erreur de CRC en réception | **arrêt du mouvement en cours** — voir ci-dessous |
 | `0x06` | chien de garde déclenché | passage en `ALARM` |
 
 ---
@@ -152,6 +189,12 @@ Le PC et le firmware tiennent la même, et le firmware la renvoie dans chaque `A
                                 └───────┘
 ```
 
+Trois transitions que le schéma ne montre pas, et qui sont dans le code :
+
+- **`MOTORS off` ramène en `BOOT`**, depuis n'importe quel état sauf `RUNNING` (refusé). Relâcher les moteurs fait tomber le plateau : la position n'a plus de sens, il faut re-référencer.
+- **`ABORT` mode 1 (arrêt immédiat) mène en `ALARM`**, pas en `READY`. Couper les impulsions net à pleine vitesse fait perdre des pas sans qu'on sache combien — c'est exactement la définition d'une position inconnue. `ABORT` mode 0 (décélération) rend la main en `READY`.
+- **`HOME` exige les moteurs alimentés**, sinon `NAK BAD_STATE`.
+
 **`ALARM` ne se quitte que par une prise d'origine.** C'est volontairement strict : en boucle ouverte, dès qu'un événement anormal survient, la position réelle n'est plus connue avec certitude. Reprendre sans re-référencer, c'est travailler avec une position supposée — exactement le mode de défaillance décrit en [2.6](../notes/2.6-strategie-boucle-ouverte.md).
 
 ---
@@ -177,6 +220,15 @@ for seg in segments:
 
 Le firmware annonce dans chaque `ACK` le nombre d'emplacements réellement libres, ce qui recale l'estimation du PC en permanence — y compris si une trame a été perdue.
 
+🔧 **Ce pseudo-code a un trou, découvert à l'implémentation.** En régime établi, le buffer est plein et tout est acquitté : plus rien n'est en vol, donc **plus aucun `ACK` n'arrive**. Or `free_slots` ne vient que des `ACK`. Le PC attendrait indéfiniment une place libérée depuis longtemps.
+
+Le client sonde donc avec un `PING` toutes les `sample_period_ms` quand son crédit est épuisé — un segment est consommé à cette cadence, inutile de demander plus souvent. Coût : 200 trames/s de plus dans chaque sens, soit ~2 ko/s, sur 25 disponibles. Le buffer ne descend jamais à plus d'un emplacement sous le plein (mesuré : 94 %, voir [06](06-limites-materielles.md)).
+
+Deux détails qui ont chacun coûté un bug :
+
+- **La sonde se relance sur le temps, pas sur « plus rien en vol ».** Si une sonde se perd, attendre son acquittement fige le flux jusqu'à l'assèchement — avec, en prime, un diagnostic trompeur (« le PC n'a pas suivi » alors qu'une trame s'était perdue).
+- **Les `PING` ne comptent pas dans le crédit.** Il faut deux compteurs distincts : les trames en attente d'acquittement (qui détectent une perte) et les *segments* en vol (seuls à occuper un emplacement). Les confondre fait croire au PC qu'une sonde consomme de la place, donc réduit son crédit à chaque sonde.
+
 ### Le dimensionnement, et le vrai risque
 
 Avec 32 emplacements de 5 ms : **160 ms de réserve.**
@@ -193,16 +245,52 @@ Les parades, par ordre d'efficacité :
 
 **Et surtout : mesurer.** `tools/bench_stream.py` fait tourner une trajectoire longue contre `robot/fake.py` et enregistre l'occupation minimale du buffer. Si le minimum descend sous 50 %, il y a un problème à traiter avant d'y mettre du matériel.
 
+**Mesuré le 2026-08-09 : 94 %** en usage normal, 69 % avec une pause de 50 ms injectée. Détail dans [06](06-limites-materielles.md#-réserve-du-buffer--160-ms-face-à-windows--mesuré).
+
+> **Définition exacte du chiffre, parce qu'il est facile à calculer faux.** L'occupation minimale se relève à chaque `ACK`, et **seulement tant qu'il reste des segments à envoyer**. Deux pièges, tombés tous les deux à l'implémentation :
+>
+> - retenir le *minimum* d'emplacements libres donne zéro dès que le buffer a été plein une fois, donc 100 % d'occupation quoi qu'il arrive. C'est le **maximum** d'emplacements libres qu'il faut garder ;
+> - compter la vidange finale du buffer — normale, elle va jusqu'à zéro — fait lire ~40 % sur une exécution parfaite.
+>
+> Avec ces deux erreurs, une pause délibérée de 50 ms passait totalement inaperçue. Le chiffre semblait bon et ne mesurait rien.
+
 ### Que se passe-t-il si le buffer se vide quand même
 
-Le firmware **décélère de façon contrôlée jusqu'à l'arrêt**, puis passe en `HOLD` et émet `EVENT 0x03`.
+🔧 **D'abord : comment le firmware sait-il que c'est un problème ?** Un buffer vide en `RUNNING`, c'est *soit* la fin normale d'une trajectoire, *soit* un PC qui n'a pas suivi — et la machine d'état ci-dessus prévoit les deux issues (`READY` d'un côté, `HOLD` + `EVENT 0x03` de l'autre) sans dire comment trancher. La trame `SEGMENT` ne porte aucun drapeau de fin, et lui en ajouter un coûterait un octet sur la seule trame qui circule en volume.
+
+Le critère retenu est celui des firmwares de CNC : **la cadence du dernier segment exécuté**. Le planificateur termine toujours à l'arrêt, donc les derniers segments d'une trajectoire complète ne portent presque plus de pas. Un buffer qui se vide alors que le dernier segment tournait encore vite ne peut être qu'un assèchement.
+
+| Cadence du dernier segment | Interprétation | Suite |
+|---|---|---|
+| < **5 % de la vitesse articulaire max** (~630 pas/s) | fin de rampe planifiée | → `READY`, silencieux |
+| ≥ 5 % | le PC n'a pas suivi | → `HOLD` + `EVENT 0x03` |
+
+Le seuil est un paramètre (`stop_rate_steps_per_s`), calculé depuis la config et non gravé. **Une valeur absolue basse ne marche pas**, et c'est la trajectoire de référence qui l'a montré : un segment ne peut pas porter moins d'un pas, donc le dernier segment d'une trajectoire — quand le robot est déjà à l'arrêt — lit toujours au moins `1 pas / durée`, soit 200 pas/s pour une période de 5 ms. Un seuil à 200 pas/s déclenchait donc une fausse alerte à la fin de *chaque* trajectoire complète.
+
+À 5 % de la vitesse max (630 pas/s, soit 14 °/s en sortie), la marge est confortable des deux côtés : s'arrêter net depuis 14 °/s ne coûte rien, et un mouvement en régime tourne vingt fois plus vite. Le firmware devra utiliser le même seuil.
+
+> Correctif associé, côté PC : `motion/stepgen.py` fusionne le dernier segment dans le précédent quand il est plus court qu'une période d'échantillonnage. `sample_trajectory` ajoute un échantillon final tombant exactement sur la fin du mouvement, et le résidu (1 488 µs sur la trajectoire de référence) faisait lire 672 pas/s à un robot immobile.
+
+Une fois le diagnostic posé, le firmware **décélère de façon contrôlée jusqu'à l'arrêt**, puis passe en `HOLD` et émet `EVENT 0x03`.
 
 C'est le point subtil, et la bonne nouvelle : décélérer ne fait pas quitter le chemin. Le Bresenham conserve le rapport entre les trois axes ; ralentir puis s'arrêter laisse le robot **sur la trajectoire géométrique**, simplement en retard sur l'horaire. Aucun pas n'est perdu, la position reste parfaitement connue.
 
-Le firmware renvoie alors le numéro du segment courant et le nombre de pas déjà exécutés dedans. Le PC peut :
+Le firmware renvoie alors le numéro du segment courant et le nombre de pas déjà exécutés dedans. Le PC pourrait, en principe :
 
 - **reprendre** en renvoyant le reste du segment interrompu puis la suite — le mouvement reprend depuis un arrêt, avec une rampe d'accélération ;
 - **abandonner** proprement.
+
+> **Tranché pour la v1 (2026-08-09) : on abandonne.** Reprendre voudrait dire repartir d'un arrêt au milieu d'un profil que le planificateur a calculé *sans* cet arrêt — donc avec une rampe d'accélération que `validate()` n'a jamais vue. Sur une machine en boucle ouverte, exécuter un mouvement non validé pour rattraper un incident de production est un mauvais échange. Un assèchement doit rester rare : c'est ce que `bench_stream.py` sert à établir (94 % d'occupation minimale mesurée), pas quelque chose dont il faut savoir bien se relever.
+>
+> La reprise reste possible plus tard : le firmware fournit déjà tout ce qu'il faut dans `STATUS`.
+
+### Un segment perdu, en revanche, n'est jamais rattrapable
+
+Distinct de l'assèchement, et plus grave. Si une trame `SEGMENT` n'arrive pas — perdue, ou rejetée par le CRC — elle n'entre pas dans le buffer : **des pas manquent, et toute la suite du mouvement est décalée.** La retransmettre ne servirait à rien, le buffer étant une file FIFO déjà avancée : le segment se replacerait au mauvais endroit.
+
+Le client détecte le trou par les numéros de séquence — les acquittements arrivent dans l'ordre d'émission, donc un `SEQ` sauté est une trame qui n'a pas abouti — et **arrête le mouvement en décélérant**. La position reste connue, la trajectoire est simplement abandonnée.
+
+> **Limite assumée :** le PC ne sait pas distinguer « le segment n'est jamais arrivé » de « son acquittement s'est perdu au retour ». Dans le second cas la trajectoire serait intacte et l'arrêt inutile. Les deux sont traités comme fatals : en boucle ouverte, personne ne mesure la position, donc deviner n'est pas une option. La liaison ayant été mesurée à zéro erreur sur 100 000 octets, l'évènement doit rester exceptionnel — s'il ne l'est pas, c'est le câblage qu'il faut regarder, pas la politique de reprise.
 
 L'arrêt brutal (couper les impulsions net à pleine vitesse) est à proscrire : l'inertie du rotor dépasse le couple de maintien et **des pas sont perdus**, sans qu'on sache combien. C'est la seule situation, en fonctionnement normal, où la position devient réellement inconnue.
 
@@ -251,6 +339,21 @@ Le point 4 évite un piège désagréable : une config déclarant 64 emplacement
 
 ## Développement sans matériel
 
-`robot/fake.py` implémente la même interface que le vrai client : il décode les trames, simule un buffer qui se vide en temps réel, répond avec les bons `ACK`, et sait simuler à la demande des CRC faux, des trames perdues, des fins de course et des vidages de buffer.
+**Fait le 2026-08-09.** `robot/fake.py` expose la même interface qu'un port série (`write`, `read`, `in_waiting`) : il décode les trames pour de vrai, simule un buffer qui se vide en temps réel, tient la machine d'état ci-dessus, et sait tomber en panne sur commande.
 
 Ça permet d'écrire et de valider tout le contrôle de flux, la machine d'état et la gestion d'erreur **avant** que le firmware 3 axes n'existe (phase 7 non commencée) — et de rejouer à volonté des pannes qu'on ne saurait pas provoquer sur commande avec du vrai matériel.
+
+| Panne injectable | Appel | Ce que ça éprouve |
+|---|---|---|
+| CRC faux en émission | `corrupt_next_tx(n)` | le PC jette la trame et se resynchronise sans perdre le fil |
+| Réponse perdue sur le fil | `drop_next_tx(n)` | l'`ACK` manquant est rattrapé par le `free_slots` du suivant |
+| Commande perdue sur le fil | `drop_next_rx(n)` | silence total côté PC, le segment n'entre jamais dans le buffer |
+| Fin de course / limite logicielle | `trigger_endstop(axe)`, `trigger_soft_limit(axe)` | passage en `ALARM`, buffer jeté, sortie par `HOME` seulement |
+| Assèchement du buffer | cesser d'alimenter | décélération, `HOLD`, `EVENT 0x03`, aucun pas perdu |
+| Chien de garde | cesser d'émettre 250 ms | `ALARM`, `EVENT 0x06` |
+
+**Le temps vient d'une horloge injectable** (`ManualClock` dans les tests, `time.monotonic` en production). C'est ce qui rend un assèchement de buffer reproductible à la microseconde près, là où une vraie liaison le ferait dépendre de l'ordonnanceur Windows.
+
+**Ce que le faux robot n'est pas :** un simulateur de moteur pas-à-pas. Il ne modélise ni l'inertie, ni le décrochage, ni la résonance ; un segment demandant une cadence impossible sera « exécuté » sans broncher. C'est au planificateur, en amont, de ne pas le produire — et `motion.validate()` le vérifie déjà.
+
+> **Ces tests sont, pour l'instant, la seule définition exécutable du comportement attendu du firmware.** Quand celui-ci arrivera, les mêmes scénarios devront passer contre lui.

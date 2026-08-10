@@ -14,29 +14,38 @@ Sur un robot cartésien, c'est immédiat : chaque moteur bouge proportionnelleme
 
 Sur un delta, **non**. Le rapport entre « vitesse de l'effecteur » et « vitesse des moteurs » change du tout au tout selon l'endroit où tu te trouves :
 
-### Ce que ça donne concrètement — mesures du 2026-08-09
+### Ce que ça donne concrètement — recalculé le 2026-08-10
 
-> Les chiffres ci-dessous sont **mesurés** sur la géométrie provisoire actuelle (Rb 150, Re 50, L1 200, L2 400), avec `joint_speed_max` = 300 °/s et le facteur de sécurité de 0,9. Ils remplacent les valeurs illustratives que contenait la première version de ce document, qui étaient inventées et — sur un point — trompeuses. Reproductible par `tests/test_kinematics.py`.
+> Chiffres **mesurés sur la géométrie figée** (Q8 : Rb 150, Re 50, **L1 120, L2 300**), espace déclaré r = 120 / Z [−315 ; −250], avec `joint_speed_max` = 300 °/s et le facteur de sécurité de 0,9. Ils remplacent les mesures du 2026-08-09, faites sur L1 200 / L2 400, désormais périmées. Reproductible par `tests/test_kinematics.py`.
 
 σ_max, la vitesse d'avancement maximale admissible avant qu'un moteur n'atteigne sa limite :
 
 ```
-  Direction X, en descendant sur l'axe central     Direction X, en s'écartant à z = -450
-    z = -380 mm  ....  1302 mm/s                     r =   0 mm  ....  1521 mm/s
-    z = -440 mm  ....  1494 mm/s                     r =  40 mm  ....  1697 mm/s
-    z = -500 mm  ....  1620 mm/s                     r =  80 mm  ....  1907 mm/s  ← maximum
-                                                     r = 120 mm  ....  1581 mm/s
-  ---- au-delà de l'espace déclaré ----
-    z = -580 mm  ....  1253 mm/s                   Sur tout le volume déclaré :
-    z = -586 mm  ....  1024 mm/s                     min 745 · médiane 1306 · max 2076 mm/s
-    z = -590 mm  ....   666 mm/s                     rapport max/min = 2,8
-    z = -592 mm  ....  hors d'atteinte
+  Direction X, en descendant sur l'axe central     Direction X, en s'écartant à z = -285
+    z = -250 mm  ....   713 mm/s                     r =   0 mm  ....   826 mm/s
+    z = -270 mm  ....   780 mm/s                     r =  40 mm  ....   943 mm/s
+    z = -290 mm  ....   840 mm/s                     r =  80 mm  ....   976 mm/s  ← maximum
+    z = -315 mm  ....   899 mm/s                     r = 120 mm  ....   786 mm/s
+
+  ---- au-delà de l'espace déclaré ----             Sur tout le volume déclaré :
+    z = -350 mm  ....   940 mm/s                      min 487 · médiane 751 · max 1189 mm/s
+    z = -390 mm  ....   811 mm/s                      rapport max/min = 2,4
+    z = -400 mm  ....   653 mm/s
+    z = -410 mm  ....  hors d'atteinte
 ```
 
-**Deux corrections à ce que j'avais écrit ici de mémoire, et qui étaient fausses :**
+**Deux constats qui survivent au changement de géométrie :**
 
-1. **La variation n'est pas monotone avec le rayon.** σ_max *augmente* du centre jusqu'à r ≈ 80 mm, puis redescend. L'intuition « le bord est toujours plus contraignant » est fausse sur cette géométrie — un test qui l'affirmait a échoué, et c'est le test qui avait tort.
-2. **Le rapport est de 2,8, pas d'un ordre de grandeur**, à l'intérieur de l'espace de travail déclaré. La divergence vers zéro existe bien (elle est visible ci-dessus : 1620 → 666 → plus rien en 12 mm) mais elle se produit **en dehors** du volume déclaré, à z ≈ -590 alors que `z_min` vaut -500. C'est précisément le rôle de `angle_margin` que de garder cette zone hors d'atteinte.
+1. **La variation n'est pas monotone avec le rayon.** σ_max *augmente* du centre jusqu'à r ≈ 80 mm, puis redescend. L'intuition « le bord est toujours plus contraignant » reste fausse — un test qui l'affirmait avait échoué en 2026-08-09, et c'est le test qui avait tort.
+2. **Le rapport est de 2,4, pas d'un ordre de grandeur**, à l'intérieur de l'espace déclaré. La divergence vers zéro se produit **en dehors** du volume, vers z ≈ −407 (bras tendu à L1 + L2 = 420 mm). C'est le rôle de `angle_margin` que de garder cette zone hors d'atteinte.
+
+### ⚠ Ce qui a changé de sens avec le gel de la géométrie
+
+Avec L1 = 200 / L2 = 400, σ_max ne descendait **jamais** sous 745 mm/s, contre un `cartesian_speed_max` de 500 : le plafond de confort bridait partout, et les moteurs n'étaient jamais limitants. `02` et ce document l'affirmaient, et un test témoin le figeait.
+
+**Ce n'est plus vrai.** σ_max descend maintenant à **487 mm/s**, soit **sous** le plafond de 500. Les moteurs redeviennent limitants à certains endroits du volume déclaré.
+
+Conséquence pratique : l'argument « de toute façon le plafond cartésien bride partout, un planificateur jacobien n'est pas indispensable » n'est plus recevable. C'est exactement le cas que `motion/limits.py` sait traiter, en prenant en chaque point `min(σ_max, plafond)`. Le test témoin `test_motors_are_now_binding_somewhere_in_the_workspace` fige ce nouveau fait et alertera si la situation se réinverse.
 
 ### La conséquence, elle, tient toujours
 
@@ -291,7 +300,13 @@ La sortie est la liste de segments envoyée au firmware :
    (Δpas₁, Δpas₂, Δpas₃, durée_µs)
 ```
 
-Les segments à zéro pas sur les trois axes sont fusionnés avec le suivant, pour ne pas gaspiller de bande passante avec des paquets qui ne font rien.
+Les segments à zéro pas sur les trois axes sont regroupés, pour ne pas gaspiller de bande passante avec des paquets qui ne font rien : 200 trames par seconde pour ne rien faire, c'est de la liaison et du CPU firmware pour rien. Le seuil est `planner.min_segment_steps`.
+
+> **Correction à l'implémentation (2026-08-09) : le regroupement ne fond pas l'attente dans le mouvement suivant.** Cette page prescrivait « fusionnés avec le suivant » ; la durée totale est bien conservée, mais le mouvement se trouve **étalé sur l'attente qui le précède** — « attends 64 ms puis bouge en 5 ms » devient « bouge lentement pendant 69 ms ». Le robot arrive au même endroit au même instant, par un horaire différent. L'immobilité part donc dans ses propres trames (plafonnées à 65 535 µs par le `uint16` de `duration_us`). Sur un temps d'arrêt de 195 ms, ça fait 3 trames au lieu de 39 — l'essentiel de l'économie — sans toucher à l'horaire.
+>
+> **Deuxième correction, plus subtile :** le dernier segment est fusionné dans le précédent quand il est plus court qu'une période d'échantillonnage. `sample_trajectory` ajoute un échantillon final tombant exactement sur la fin du mouvement, donc l'intervalle qui le précède ne dure que le reste — 1 488 µs sur la trajectoire de référence. Un pas dans 1 488 µs *ressemble* à 672 pas/s alors que le robot est à l'arrêt, et le firmware s'en sert pour distinguer une fin propre d'un assèchement de buffer ([05](05-communication-robot.md#que-se-passe-t-il-si-le-buffer-se-vide-quand-même)). Sans cette fusion, **toute trajectoire complète se terminait par une fausse alerte.**
+
+Enfin, `duration_us` est un `uint16` : tout segment dépassant 65 535 µs est redécoupé, en visant à chaque morceau la cible cumulée `round(total × j / n)` — la même technique que ci-dessus, pour que la somme des morceaux vaille exactement le total.
 
 ---
 

@@ -1,0 +1,6 @@
+# masse 423 g a 110 mm (bras nu neglige, cf. LEVER_MASS_G)  ->  couple sortie 0.456 N.m
+Cycle;Ecart_cycle_deg;Ecart_cumule_deg;Verdict
+1;-0.18;0.59;tenu
+2;-6.77;-6.18;DECROCHE
+3;-12.92;-19.10;DECROCHE
+# derive majeure : arret.

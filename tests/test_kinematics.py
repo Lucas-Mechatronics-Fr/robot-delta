@@ -57,6 +57,11 @@ def _legacy_inverse_kinematics(x, y, z, Rb=150.0, Re=50.0, L1=200.0, L2=400.0):
     Reproduite ici plutot qu'importee : le module d'origine importe scipy
     au chargement (pour fsolve), or scipy n'est volontairement plus une
     dependance du projet. La formule, elle, est recopiee sans y toucher.
+
+    Les valeurs par defaut sont celles du script d'origine et ne sont PAS
+    celles du robot : depuis le gel de la geometrie (Q8, 2026-08-10), la
+    config vaut L1=120 / L2=300. Les appels passent donc explicitement la
+    geometrie courante -- ce test compare une FORMULE, pas des dimensions.
     """
     PHI = np.deg2rad([0.0, 120.0, 240.0])
     thetas = []
@@ -88,7 +93,7 @@ def test_inverse_matches_legacy_implementation(kin, points):
     """Le portage ne doit RIEN changer aux angles calcules."""
     new = kin.inverse(points)
     for i, p in enumerate(points):
-        legacy = _legacy_inverse_kinematics(*p)
+        legacy = _legacy_inverse_kinematics(*p, Rb=kin.Rb, Re=kin.Re, L1=kin.L1, L2=kin.L2)
         for j in range(3):
             if legacy[j] is None:
                 assert not np.isfinite(new[i, j]), f"point {p}, bras {j}"
@@ -103,7 +108,7 @@ def test_inverse_matches_legacy_outside_workspace(kin):
     pts = rng.uniform([-400, -400, -700], [400, 400, -50], size=(400, 3))
     new = kin.inverse(pts)
     for i, p in enumerate(pts):
-        legacy = _legacy_inverse_kinematics(*p)
+        legacy = _legacy_inverse_kinematics(*p, Rb=kin.Rb, Re=kin.Re, L1=kin.L1, L2=kin.L2)
         for j in range(3):
             if legacy[j] is None:
                 assert not np.isfinite(new[i, j]), f"point {p}, bras {j}"
@@ -137,7 +142,7 @@ def test_roundtrip_fk_ik(kin):
 def test_symmetric_pose_gives_equal_angles(kin):
     """Sur l'axe central, les trois bras sont geometriquement equivalents :
     leurs angles doivent etre rigoureusement egaux."""
-    for z in (-400.0, -450.0, -500.0):
+    for z in (-260.0, -282.0, -310.0):
         th = kin.inverse([0.0, 0.0, z])
         assert np.all(np.isfinite(th))
         assert th.max() - th.min() < 1e-12
@@ -194,7 +199,7 @@ def test_jacobian_matches_finite_differences(kin, points):
 def test_jacobian_predicts_joint_motion(kin):
     """Verification independante : un petit deplacement reel doit produire
     la variation d'angle annoncee par le jacobien."""
-    p = np.array([30.0, -20.0, -440.0])
+    p = np.array([30.0, -20.0, -275.0])
     J = jacobian(kin, p)
     step = np.array([0.02, -0.015, 0.01])  # mm
 
@@ -211,7 +216,7 @@ def test_max_path_speed_saturates_one_axis(kin):
     """Par construction, a la vitesse maximale admissible, au moins un
     moteur doit etre pile a sa limite -- ni au-dessus, ni en dessous."""
     omega_max = kin.der.joint_speed_max_rad_s
-    p = np.array([60.0, 40.0, -460.0])
+    p = np.array([60.0, 40.0, -290.0])
     direction = np.array([1.0, 0.3, -0.2])
 
     sigma = max_path_speed(kin, p, direction, omega_max)
@@ -263,28 +268,40 @@ def test_max_path_speed_collapses_near_full_extension(kin):
     omega_max = kin.der.joint_speed_max_rad_s
     direction = np.array([1.0, 0.0, 0.0])
 
+    # Altitudes recalees sur la geometrie figee (Q8) : le bras est tendu a
+    # L1 + L2 = 420 mm, la singularite est donc vers z = -407 et non -592.
     profile = [
         max_path_speed(kin, [0.0, 0.0, z], direction, omega_max)
-        for z in (-500.0, -580.0, -586.0, -590.0)
+        for z in (-350.0, -390.0, -400.0, -405.0)
     ]
     assert all(b < a for a, b in zip(profile, profile[1:])), profile
     assert profile[-1] < 0.5 * profile[0]
 
     # Au-dela, plus de solution du tout.
-    assert max_path_speed(kin, [0.0, 0.0, -592.0], direction, omega_max) == 0.0
+    assert max_path_speed(kin, [0.0, 0.0, -410.0], direction, omega_max) == 0.0
 
 
-def test_cartesian_ceiling_is_currently_the_binding_limit(kin):
+def test_motors_are_now_binding_somewhere_in_the_workspace(kin):
     """TEMOIN -- documente un fait mesure, pas une propriete eternelle.
 
-    Avec la geometrie provisoire actuelle et le workspace declare, la
-    vitesse admissible par les moteurs ne descend jamais sous ~745 mm/s,
-    alors que cartesian_speed_max vaut 500 mm/s. Autrement dit : c'est le
-    plafond de confort qui bride, jamais les moteurs.
+    HISTORIQUE. Ce test s'appelait auparavant
+    `test_cartesian_ceiling_is_currently_the_binding_limit` et affirmait
+    l'INVERSE : avec la geometrie provisoire (L1=200 / L2=400) et l'ancien
+    workspace, sigma_max ne descendait jamais sous 745 mm/s alors que
+    cartesian_speed_max vaut 500 -- c'etait donc le plafond de confort qui
+    bridait partout, jamais les moteurs. Sa docstring annoncait qu'il
+    echouerait au gel de la geometrie (Q8) et qu'il faudrait alors relire
+    les docs 02 et 03. C'est exactement ce qui s'est passe le 2026-08-10.
 
-    Ce test echouera le jour ou la geometrie sera figee (Q8) ou ou l'on
-    relevera cartesian_speed_max. C'est voulu : ce jour-la, il faudra
-    relire la doc 02 et 03, qui affirment l'inverse.
+    LE FAIT NOUVEAU. Avec la geometrie figee (L1=120 / L2=300, workspace
+    r=120 / Z [-315 ; -250]), sigma_max descend a ~487 mm/s, soit SOUS le
+    plafond cartesien de 500. Les moteurs redeviennent donc limitants a
+    certains endroits du volume declare.
+
+    Consequence pratique : on ne peut plus supposer qu'un plafond cartesien
+    fixe suffit. C'est precisement ce que `motion/limits.py` sait gerer, en
+    prenant en chaque point le min(sigma_max, plafond) -- mais l'argument
+    << de toute facon le plafond bride partout >> n'est plus recevable.
     """
     omega_max = kin.der.joint_speed_max_rad_s
     pts = cylinder_samples(kin, n_radial=7, n_theta=24, n_z=7)
@@ -296,9 +313,11 @@ def test_cartesian_ceiling_is_currently_the_binding_limit(kin):
         for d in dirs
         if np.isfinite(s := max_path_speed(kin, p, d, omega_max)) and s > 0
     )
-    assert worst > kin.cfg.limits.cartesian_speed_max, (
+    assert worst < kin.cfg.limits.cartesian_speed_max, (
         f"sigma_max minimal {worst:.0f} mm/s vs plafond cartesien "
-        f"{kin.cfg.limits.cartesian_speed_max:.0f} mm/s"
+        f"{kin.cfg.limits.cartesian_speed_max:.0f} mm/s -- si ce test echoue, "
+        "les moteurs ne brident plus nulle part : relire 02 et 03, qui "
+        "decrivent desormais la situation inverse"
     )
 
 
@@ -315,15 +334,15 @@ def test_declared_workspace_is_fully_reachable(kin):
 
 
 def test_margin_shrinks_towards_the_edge(kin):
-    centre = check_point(kin, [0.0, 0.0, -440.0])
-    bord = check_point(kin, [119.0, 0.0, -499.0])
+    centre = check_point(kin, [0.0, 0.0, -275.0])
+    bord = check_point(kin, [119.0, 0.0, -314.0])
     assert centre.reachable and bord.reachable
     assert centre.margin_deg > bord.margin_deg
 
 
 def test_reach_report_explains_the_failure(kin):
     """Un point refuse doit dire quel axe coince et pourquoi."""
-    report = check_point(kin, [0.0, 0.0, -595.0])
+    report = check_point(kin, [0.0, 0.0, -415.0])
     assert not report.reachable
     assert report.reason
     assert "atteinte" in report.reason or "hors de la plage" in report.reason

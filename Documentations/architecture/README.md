@@ -1,9 +1,15 @@
 # Architecture logicielle — Robot Delta
 
 **Version :** 0.1 — **validée**, mise à jour le 2026-08-09
-**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont traitées (9 tranchées, 2 en attente d'une mesure). **Les étapes 1 à 3 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/`, 80 tests. Le reste (`robot`, `server`, `viewer`) reste à écrire.
+**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont traitées (9 tranchées, 2 en attente d'une mesure). **Les étapes 1 à 4 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/` et `delta/robot/` au complet : 174 tests, tâches 1.7, 1.8, 8.1, 8.2 et 8.3 closes. Restent `server`, `viewer`, et les sous-commandes `run`/`home`/`jog` de la CLI.
 
-**Premier chiffre de cadence (2026-08-09) :** le pick-and-place de référence tient en **1,100 s**, bridé à 97 % par le plafond de confort `cartesian_speed_max` et non par les moteurs, qui plafonnent au tiers de leur vitesse. Provisoire — dépend de Q2. Détail dans [08](08-plan-de-migration.md#étape-3--la-planification-cest-la-tâche-17--faite-le-2026-08-09).
+**Le point dur du streaming est levé (2026-08-09) :** l'occupation minimale du buffer mesurée sur ce PC est de **94 %** en usage normal (`tools/bench_stream.py`), et `transport.py` a été validé contre du matériel réel — 100 000 octets à 23 271 o/s, zéro erreur. Détail dans [06](06-limites-materielles.md#-réserve-du-buffer--160-ms-face-à-windows--mesuré).
+
+**Géométrie figée (2026-08-10, Q8) :** L1 = **120 mm**, L2 = **300 mm**, espace de travail r 120 / Z −315→−250, **charge utile 50 g**. Ces valeurs ne sont pas choisies : elles sont **déduites du couple moteur mesuré au banc** (0,0326 N·m utilisable), conformément à la méthode actée en Q8. Les moteurs, de récupération, sont conservés par choix. Détail dans [07](07-questions-ouvertes.md#-q8--quand-les-paramètres-géométriques-seront-ils-figés-) et la note [3.10](../notes/3.10-couple-utilisable-banc-charge.md).
+
+**Le facteur à ne jamais oublier : `couple utilisable / couple de maintien = 0,35`.** Mesuré au banc. Un pas-à-pas ne rend en mouvement qu'un tiers de son couple catalogue ; l'ignorer a fait croire pendant une demi-journée qu'une géométrie sans aucune charge utile possible était tenable.
+
+**Cadence (2026-08-10) :** le pick-and-place de référence tient en **1,019 s**, bridé à 97 % par le plafond de confort `cartesian_speed_max` et non par les moteurs. Provisoire — dépend de Q2, qui est devenue plus critique : avec L1 = 120, le planificateur atteint **77 %** d'une limite d'accélération jamais mesurée.
 
 Ce dossier décrit l'organisation du code qui permettra de :
 
@@ -135,7 +141,7 @@ Pour être clair sur les limites :
 - **Pas d'évitement de collision.** Le robot ne sait pas qu'un obstacle existe. Le modèle GLTF est décoratif ; il ne sert pas au calcul.
 - **Pas de temps réel côté PC.** Windows n'est pas un OS temps réel. Le PC prépare et alimente ; le timing exact est garanti par le timer matériel de l'Arduino, jamais par Python.
 - **Pas de dynamique.** Le calcul est purement cinématique + limites de vitesse/accélération. Le bilan de couple (tâche 1.8) reste un calcul de dimensionnement séparé, pas une contrainte imposée au planificateur. C'est un choix assumé : imposer des limites de couple demanderait un modèle dynamique du delta, ce qui n'est pas justifié à ce stade.
-- **Pas de firmware.** Périmètre PC uniquement, comme convenu. Mais le contrat que le firmware devra respecter est spécifié entièrement dans [05](05-communication-robot.md).
+- **Pas de firmware.** Périmètre PC uniquement, comme convenu. Mais le contrat que le firmware devra respecter est spécifié entièrement dans [05](05-communication-robot.md) — et, depuis le 2026-08-09, **exécutable** : `delta/robot/fake.py` le tient, et les tests qui l'éprouvent devront passer contre le vrai firmware le jour où il existera.
 
 ---
 
@@ -143,7 +149,9 @@ Pour être clair sur les limites :
 
 Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Neuf sont tranchées**, deux attendent une mesure ou des chiffres — état détaillé et checklist de propagation dans [09-tracabilite.md](09-tracabilite.md).
 
-**Les deux points durs de [06](06-limites-materielles.md) ont trouvé leur réponse :**
+**Les trois points durs de [06](06-limites-materielles.md) ont trouvé leur réponse :**
+
+- 🟢 **Réserve du buffer face à Windows — mesurée le 2026-08-09.** 94 % d'occupation minimale en usage normal, 69 % avec une pause de 50 ms injectée délibérément, contre un seuil d'alerte à 50 %. Les 160 ms de réserve sont confortables sur cette machine.
 
 - 🟢 **Broche pour la pince — résolu.** L'effecteur est un électro-aimant tout-ou-rien (Grove Electromagnet v1.1) sur D12. Aucune broche PWM n'est nécessaire, le conflit avec le Timer1 disparaît. Contrepartie assumée : les objets saisis doivent être ferromagnétiques.
 - 🟠 **Arrêt d'urgence — solution actée, câblage à faire.** Champignon à accrochage coupant physiquement le 12 V, contact auxiliaire vers RST (tâche 6.3). Le dimensionnement du contact attend la mesure de courant réelle.

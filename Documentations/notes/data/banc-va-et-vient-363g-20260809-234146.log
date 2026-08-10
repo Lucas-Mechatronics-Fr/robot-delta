@@ -1,0 +1,8 @@
+>> Va-et-vient +/-30 deg (point 3.10)
+# masse 363 g a 110 mm (bras nu neglige, cf. LEVER_MASS_G)  ->  couple sortie 0.392 N.m
+Cycle;Ecart_cycle_deg;Ecart_cumule_deg;Verdict
+1;-3.43;-2.23;DECROCHE
+2;-3.25;-5.48;DECROCHE
+3;-6.50;-11.98;DECROCHE
+# derive majeure : arret.
+>> Va-et-vient termine

@@ -82,22 +82,26 @@ def inverse_kinematics(cfg: RobotConfig, p: np.ndarray) -> np.ndarray: ...
 | `delta plan` en ligne de commande | — | ✅ |
 | `tools/plot_timing.py` : figures matplotlib | reprend `visualize_trajectory()` | ✅ |
 
-**Vérification obtenue.** Sur la trajectoire de pick-and-place de référence (`[(-60,-60,-420), (-60,-60,-480), (60,60,-480), (60,60,-420)]`) :
+**Vérification obtenue.** Chiffres **remis à jour le 2026-08-10** après le gel de la géométrie (Q8 : L1 = 120, L2 = 300, espace r 120 / Z −315→−250). La trajectoire de référence a dû être redéfinie, l'ancienne étant hors du nouveau volume :
 
-| Grandeur | Valeur |
-|---|---|
-| **Temps de cycle** | **1,100 s** ⚠️ provisoire, voir ci-dessous |
-| Longueur parcourue | 287,6 mm (289,7 sans arrondi des coins) |
-| Vitesse de pointe | 450 mm/s = le plafond cartésien × `safety_factor` |
-| Vitesse articulaire de pointe | 98,1 °/s — **33 %** de la limite de 300 |
-| Accélération articulaire de pointe | 824 °/s² — 41 % de la valeur d'attente de 2 000 |
-| Échantillons produits | 222 à 5 ms |
+`[(-60,-60,-260), (-60,-60,-305), (60,60,-305), (60,60,-260)]`
 
-**Ce que ce premier chiffre apprend, et qui n'était pas prévu :** ce ne sont pas les moteurs qui brident, mais le plafond de confort `cartesian_speed_max` — sur **97 % de la longueur du trajet**. Les 3 % restants sont les deux arrondis de coin. Les moteurs ne sont jamais sollicités au-delà du tiers de leur vitesse. Relever `cartesian_speed_max` est donc le levier immédiat sur la cadence, avant tout changement matériel. C'est cohérent avec le constat déjà consigné dans [02](02-configuration.md) et [03](03-cinematique-et-planification.md) le même jour.
+| Grandeur | Géométrie figée | *(pour mémoire : L1=200/L2=400)* |
+|---|---|---|
+| **Temps de cycle** | **1,019 s** ⚠️ provisoire | *1,100 s* |
+| Longueur parcourue | 257,6 mm | *287,6 mm* |
+| Vitesse de pointe | 450 mm/s = plafond cartésien × `safety_factor` | *450 mm/s* |
+| Vitesse articulaire de pointe | 152,1 °/s — **51 %** de la limite de 300 | *98,1 °/s — 33 %* |
+| Accélération articulaire de pointe | 1 543 °/s² — **77 %** de la valeur d'attente | *824 °/s² — 41 %* |
+| Échantillons produits | 205 à 5 ms | *222* |
+
+**Ce que ce chiffre apprend :** ce ne sont pas les moteurs qui brident, mais le plafond de confort `cartesian_speed_max` — sur **97 % de la longueur du trajet**. Les 3 % restants sont les deux arrondis de coin. Relever `cartesian_speed_max` reste donc le levier immédiat sur la cadence, avant tout changement matériel.
+
+**Ce que le gel de la géométrie a changé :** raccourcir L1 de 200 à 120 mm ne coûte pas de cadence (1,019 s contre 1,100 s, le trajet étant plus court), mais **rapproche fortement le planificateur des limites articulaires** — la vitesse passe de 33 % à 51 % du plafond, l'accélération de 41 % à 77 %. Mécaniquement : à L1 plus court, la même vitesse cartésienne demande plus de rotation. La marge confortable dont on disposait sur Q2 a donc largement fondu.
 
 > ⚠️ **Le rappel de [03](03-cinematique-et-planification.md) était faux et a été corrigé.** Ignorer le terme `g'(s)·σ²` ne rend pas le résultat conservateur : ce terme *consomme* du budget d'accélération, donc l'omettre rend le plan **optimiste**. Le garde-fou est le contrôle a posteriori `validate()` sur les échantillons, pas l'algorithme. Détail et chiffres dans [03](03-cinematique-et-planification.md#simplification-retenue-pour-la-v1--et-son-vrai-coût).
 
-⚠️ **Ce temps de cycle dépend de Q2.** Il a été calculé avec la valeur d'attente de 2 000 °/s². Le planificateur est insensible à cette valeur tant qu'elle reste au-dessus d'environ **830 °/s²** — mais **en dessous, la trajectoire de référence est refusée**, et `corner_tolerance` ne permet pas de la rattraper (il faut baisser `cartesian_accel_max`, au prix de la cadence). C'est le seuil concret à garder en tête au moment de la mesure au banc 1 axe.
+⚠️ **Ce temps de cycle dépend de Q2, et davantage qu'avant.** Il est calculé avec la valeur d'attente de 2 000 °/s², jamais mesurée. Avec l'ancienne géométrie, le planificateur n'en consommait que 41 % et le seuil de refus était à ~830 °/s² — une marge confortable. **Avec la géométrie figée, il en consomme 77 %.** Si la mesure au banc (commande `B`, note [3.11](../notes/3.11-acceleration-max-sous-charge.md)) donne moins de 1 543 °/s², la trajectoire de référence devra être ralentie. C'est désormais le chiffre à surveiller.
 
 ---
 
@@ -105,16 +109,30 @@ def inverse_kinematics(cfg: RobotConfig, p: np.ndarray) -> np.ndarray: ...
 
 **Objectif :** tout le pilotage écrit et testé, avant que le firmware 3 axes n'existe.
 
-| À faire | Correspondance |
-|---|---|
-| `motion/stepgen.py` : angles → pas, sans dérive | tâche 8.2 |
-| `robot/protocol.py` : trames, CRC | tâche 8.1 |
-| `robot/fake.py` : robot simulé avec buffer | — |
-| `robot/client.py` : machine d'état, contrôle de flux | tâche 8.3 |
-| `robot/transport.py` : port série réel | — |
-| `tools/bench_stream.py` | — |
+| À faire | Correspondance | État |
+|---|---|---|
+| `robot/protocol.py` : trames, CRC | tâche 8.1 | ✅ 2026-08-09 |
+| `robot/fake.py` : robot simulé avec buffer | — | ✅ 2026-08-09 |
+| `motion/stepgen.py` : angles → pas, sans dérive | tâche 8.2 | ✅ 2026-08-09 |
+| `robot/client.py` : machine d'état, contrôle de flux | tâche 8.3 | ✅ 2026-08-09 |
+| `robot/transport.py` : port série réel | — | ✅ 2026-08-09, **validé sur matériel** |
+| `tools/bench_stream.py` | — | ✅ 2026-08-09 |
 
 **Vérification :** une trajectoire complète « exécutée » contre `fake.py`, avec injection d'erreurs de CRC, de trames perdues et d'un vidage de buffer — le client doit réagir correctement à chaque fois. Puis `bench_stream.py` sur ton PC, pour mesurer la réserve réelle du buffer (le point 🟠 de [06](06-limites-materielles.md)).
+
+**Fait le 2026-08-09.** 94 tests pour cette étape (174 au total). La vérification demandée ci-dessus est passée : le pick-and-place de référence est planifié, converti en pas et « exécuté » contre `fake.py`, avec injection d'un fin de course, d'un segment perdu, d'un `ACK` abîmé et d'un assèchement de buffer — le client réagit correctement aux quatre.
+
+**Ce que ça a coûté en spécification.** Les points laissés implicites par [05](05-communication-robot.md) — boutisme, largeurs de champ de `STATUS`, codes de `NAK`, plafond de `LEN`, distinction fin-de-trajectoire / assèchement — sont tous propagés là-bas, signalés par 🔧. Une erreur de chiffre corrigée au passage : une trame `ACK` fait 8 octets, pas 7.
+
+**Trois défauts que seule l'exécution pouvait révéler**, et qui valent d'être retenus :
+
+1. **Le pseudo-code du contrôle de flux de [05](05-communication-robot.md) a un trou.** En régime établi, buffer plein et tout acquitté, plus rien n'est en vol — donc plus aucun `ACK` n'arrive, et `free_slots` ne vient que des `ACK`. Le PC attendait indéfiniment une place libérée depuis longtemps. Il faut sonder.
+2. **Le critère de fin de trajectoire, tel qu'écrit le matin même, déclenchait une fausse alerte à la fin de *chaque* mouvement.** Un segment ne peut pas porter moins d'un pas ; le dernier segment d'une trajectoire, robot à l'arrêt, lit donc toujours au moins 200 pas/s. Le seuil est passé à 5 % de la vitesse max, et `stepgen` fusionne le résidu d'échantillonnage final.
+3. **L'indicateur d'occupation du buffer mesurait le mauvais moment** — deux fois. Il retenait le minimum d'emplacements libres au lieu du maximum, et comptait la vidange finale, normale. Une pause délibérée de 50 ms passait totalement inaperçue : le chiffre semblait excellent et ne mesurait rien. C'est le genre d'erreur qui aurait fait déclarer « mesuré 🟢 » un point qui ne l'était pas.
+
+**Le point orange de [06](06-limites-materielles.md) est levé :** occupation minimale **94 %** en usage normal sur ce PC, 69 % avec une pause de 50 ms injectée. Et `transport.py` a été validé **contre du matériel réel** (Uno + CH340, sketch d'écho) : 100 000 octets à 23 271 o/s, zéro erreur.
+
+**Ce qui n'est PAS fait, et qui n'était pas dans le périmètre de l'étape :** les sous-commandes `delta run`, `delta home` et `delta jog` de [01](01-arborescence.md#point-dentrée-unique), et surtout **amener le robot au point de départ d'une trajectoire**. `client.run()` refuse aujourd'hui si la position ne correspond pas — c'est le comportement sûr, mais ça veut dire qu'il manque un mouvement d'approche pour que l'ensemble soit utilisable en atelier. À traiter avec la CLI.
 
 > C'est l'étape qui rapporte le plus par rapport à l'effort. Elle clôt trois tâches du suivi projet, elle ne demande aucun matériel, et surtout : quand le firmware 3 axes arrivera, le côté PC sera déjà éprouvé. Déboguer *simultanément* un firmware neuf et un client neuf est un exercice bien plus pénible que de déboguer un firmware neuf contre un client dont on sait qu'il est correct.
 
@@ -198,11 +216,11 @@ Ordre de mise en service, en reprenant les tâches 9.x :
 | 1 | `delta check` ✅ | — | — |
 | 2 | cinématique testée ✅ | 1 | — |
 | 3 | trajectoires avec vitesses ✅ | 2, **Q2** | **1.7** ✅ |
-| 4 | pilotage testé sans matériel | 3 | **8.1, 8.2, 8.3** |
+| 4 | pilotage testé sans matériel ✅ | 3 | **8.1, 8.2, 8.3** ✅ |
 | 5 | viewer utilisable | 3 | — |
 | 6 | drag 3D + CAO | 5, **Q7** | — |
 | 7 | robot réel | 4, **phase 7** | **8.4, 9.x** |
 
-**Le chemin critique passe par 1 → 2 → 3 → 4.** Aucune de ces quatre étapes ne demande de matériel, de CAO, ni de firmware. **Les étapes 1 à 3 sont faites** ; l'étape 4 (protocole et client, testés contre un faux robot) est la suivante, et elle clôt trois tâches du suivi.
+**Le chemin critique 1 → 2 → 3 → 4 est parcouru.** Aucune de ces quatre étapes ne demandait de matériel, de CAO, ni de firmware, et les quatre sont faites : les tâches **1.7, 1.8, 8.1, 8.2 et 8.3** sont closes. La suite se partage en deux branches indépendantes — l'étape 5 (viewer), qui ne dépend que de l'étape 3, et l'étape 7 (robot réel), bloquée par le firmware 3 axes de la phase 7.
 
 La seule réponse réellement nécessaire est **Q2** (accélération). L'étape 3 a été menée avec la valeur d'attente, et a produit au passage le seuil au-dessous duquel elle deviendra bloquante : **~830 °/s²**.

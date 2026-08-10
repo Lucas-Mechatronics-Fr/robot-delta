@@ -1,0 +1,24 @@
+>> Va-et-vient +/-30 deg (point 3.10)
+# masse 300 g a 110 mm (bras nu neglige, cf. LEVER_MASS_G)  ->  couple sortie 0.324 N.m
+Cycle;Ecart_cycle_deg;Ecart_cumule_deg;Verdict
+1;0.00;1.29;tenu
+2;0.00;1.29;tenu
+3;0.00;1.29;tenu
+4;0.00;1.29;tenu
+5;0.00;1.29;tenu
+6;0.00;1.29;tenu
+7;0.00;1.29;tenu
+8;0.00;1.29;tenu
+9;0.00;1.29;tenu
+10;0.00;1.29;tenu
+11;0.00;1.29;tenu
+12;0.00;1.29;tenu
+13;0.00;1.29;tenu
+14;0.00;1.29;tenu
+15;0.00;1.29;tenu
+16;0.00;1.29;tenu
+17;0.00;1.29;tenu
+18;0.00;1.29;tenu
+19;0.00;1.29;tenu
+20;0.00;1.29;tenu
+>> Va-et-vient termine

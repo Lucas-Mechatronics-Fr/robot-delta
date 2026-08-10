@@ -13,11 +13,21 @@ kind: delta
 # --- GEOMETRIE ------------------------------------------------
 # Origine au centre du plateau fixe, Z vers le haut : l'espace de
 # travail est donc a Z negatif.
+#
+# FIGEE le 2026-08-10 (reponse a Q8). L1 et L2 ne sont plus des
+# exemples : ils sont deduits du couple moteur MESURE au banc 1 axe
+# (note 3.10), en appliquant la methode actee en Q8 - partir du
+# couple disponible, en deduire la geometrie et la charge.
+#   L1 : 200 -> 120 mm. Le couple requis est quasi proportionnel a
+#        L1 ; a 200 mm la charge utile admissible etait NULLE.
+#   L2 : 400 -> 300 mm. Achete de la marge de couple et de la
+#        compacite, au prix de la hauteur utile (90 -> 65 mm).
+# Rb et Re sont inchanges : ils pesent peu sur le bilan de couple.
 geometry:
   base_radius: 150.0        # Rb - centre base -> axe d'articulation moteur
   effector_radius: 50.0     # Re - centre plateau mobile -> point d'attache
-  upper_arm: 200.0          # L1 - bras entraine par le moteur
-  forearm: 400.0            # L2 - tige de parallelogramme
+  upper_arm: 120.0          # L1 - bras entraine par le moteur
+  forearm: 300.0            # L2 - tige de parallelogramme
   arm_angles: [0.0, 120.0, 240.0]
 
 # --- AXES -----------------------------------------------------
@@ -63,9 +73,9 @@ limits:
 # --- ESPACE DE TRAVAIL AUTORISE -------------------------------
 workspace:
   shape: "cylinder"
-  radius: 120.0
-  z_min: -500.0
-  z_max: -380.0
+  radius: 120.0             # plus grand cylindre exploitable a L1=120/L2=300
+  z_min: -315.0             # mesure par balayage d'atteignabilite, marge 3 deg
+  z_max: -250.0             # 65 mm de course verticale utile
   angle_margin: 3.0
 
 # --- PLANIFICATION --------------------------------------------
@@ -85,14 +95,36 @@ io:
 # --- MASSES ---------------------------------------------------
 # Utilisees UNIQUEMENT par le bilan de couple (tache 1.8), jamais
 # par le planificateur.
+#
 # ATTENTION : valeurs ESTIMEES, aucune ne vient d'une pesee ni de la
 # CAO (qui n'existe pas encore). A remplacer des que les pieces sont
 # dessinees - c'est ce qui donnera sa valeur au bilan de couple.
+#
+# Revisees le 2026-08-09 (etaient bras 150 g / avant-bras 60 g /
+# plateau 200 g). Ce sont desormais des OBJECTIFS DE CONCEPTION que
+# la CAO devra tenir, pas des estimations d'observateur : le couple
+# requis suit les masses quasi lineairement, donc chaque gramme
+# economise sur le plateau se paie directement en couple moteur.
+# Si la CAO ne tient pas ces valeurs, le bilan de couple est a refaire
+# AVANT de commander quoi que ce soit.
+#
+# payload : ce n'est PAS une donnee d'entree mais un RESULTAT, deduit
+# du couple utilisable mesure au banc. Fige a 50 g le 2026-08-10.
+#
+#   couple moteur utilisable MESURE ....... 0.0326 N.m (32.6 mN.m)
+#   (essai 300 g a 110 mm sur le banc, tenu 20 cycles sans perte de pas ;
+#    363 g decroche -> la valeur retenue est la borne demontree, pas
+#    une interpolation. Voir la note 3.10.)
+#
+# ATTENTION - le couple de maintien a l'arret (0.093 N.m) n'est PAS
+# utilisable : le rapport mesure est utilisable/maintien = 0.35.
+# Ne jamais dimensionner sur le couple catalogue sans ce facteur.
 masses:
-  upper_arm: 0.150          # un bras superieur
-  forearm_pair: 0.060       # une paire d'avant-bras (tiges carbone + rotules)
-  platform: 0.200           # plateau mobile nu
-  payload: 0.200            # charge utile visee
+  upper_arm: 0.060          # un bras superieur
+  forearm_pair: 0.0225      # une paire d'avant-bras (tiges carbone + rotules)
+                            # 30 g a L2=400 -> 22.5 g a L2=300 (masse ~ longueur)
+  platform: 0.080           # plateau mobile nu
+  payload: 0.050            # charge utile RETENUE (Q8, 2026-08-10)
 
 # --- MODELES 3D -----------------------------------------------
 # Passera a true quand les .glb existeront (Q7 : export Onshape, CAO

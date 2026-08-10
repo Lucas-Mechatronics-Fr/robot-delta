@@ -50,9 +50,14 @@ from delta.motion import (
 CONFIGS = FsPath(__file__).resolve().parents[1] / "configs"
 
 # Le pick-and-place de reference du projet, utilise depuis la tache 1.5.
+# REDEFINI le 2026-08-10 : la geometrie a ete figee (Q8, L1 200->120 et
+# L2 400->300), et l'espace de travail est passe de Z [-500 ; -380] a
+# Z [-315 ; -250]. Les anciens points (-420 / -480) sont desormais hors
+# du volume declare. Meme forme de trajectoire - descente, translation
+# diagonale, remontee - transposee dans le nouveau volume.
 REFERENCE_WAYPOINTS = np.array(
-    [[-60.0, -60.0, -420.0], [-60.0, -60.0, -480.0],
-     [60.0, 60.0, -480.0], [60.0, 60.0, -420.0]]
+    [[-60.0, -60.0, -260.0], [-60.0, -60.0, -305.0],
+     [60.0, 60.0, -305.0], [60.0, 60.0, -260.0]]
 )
 
 
@@ -147,7 +152,7 @@ def test_backward_pass_is_what_allows_stopping(setup):
     verifie que la passe arriere est bien ce qui ramene a zero, et pas
     un effet de bord de la courbe limite."""
     cfg, der, kin = setup
-    path = LineSegment([0.0, 0.0, -450.0], [100.0, 0.0, -450.0])
+    path = LineSegment([0.0, 0.0, -282.0], [100.0, 0.0, -282.0])
     lim = limit_curve(kin, path, cfg, der)
     # La courbe limite, elle, est franchement non nulle a l'arrivee.
     assert lim.sigma_max[-1] > 100.0
@@ -159,7 +164,7 @@ def test_symmetric_path_gives_symmetric_profile(setup):
     """Un aller simple en ligne droite au centre : le profil doit etre
     symetrique (meme montee que descente)."""
     cfg, der, kin = setup
-    path = LineSegment([-80.0, 0.0, -450.0], [80.0, 0.0, -450.0])
+    path = LineSegment([-80.0, 0.0, -282.0], [80.0, 0.0, -282.0])
     prof = plan_profile(limit_curve(kin, path, cfg, der))
     mirrored = np.interp(path.length - prof.s, prof.s, prof.sigma)
     assert np.allclose(prof.sigma, mirrored, atol=1e-3 * max(prof.peak_speed, 1.0))
@@ -215,8 +220,8 @@ def test_blend_stays_within_corner_tolerance():
     """La promesse de corner_tolerance : l'arc ne s'ecarte jamais de plus
     de N mm du sommet theorique."""
     tol = 1.0
-    corner = np.array([0.0, 0.0, -450.0])
-    wp = np.array([[-100.0, 0.0, -450.0], corner, [0.0, 100.0, -450.0]])
+    corner = np.array([0.0, 0.0, -282.0])
+    wp = np.array([[-100.0, 0.0, -282.0], corner, [0.0, 100.0, -282.0]])
     path = blend_corners(wp, tol)
 
     # Exactement : le point de l'arc le plus proche du sommet est celui
@@ -266,8 +271,8 @@ def test_collinear_points_produce_no_arc():
 def test_stop_at_disables_blending_on_that_point():
     """Un point de depose, ou la position exacte compte : on veut y
     passer exactement, quitte a s'arreter."""
-    corner = np.array([0.0, 0.0, -450.0])
-    wp = np.array([[-100.0, 0.0, -450.0], corner, [0.0, 100.0, -450.0]])
+    corner = np.array([0.0, 0.0, -282.0])
+    wp = np.array([[-100.0, 0.0, -282.0], corner, [0.0, 100.0, -282.0]])
     path = blend_corners(wp, 1.0, stop_at={1})
     assert all(isinstance(seg, LineSegment) for seg in path.segments)
     # Le sommet est atteint exactement, a l'abscisse de la jonction.
@@ -279,7 +284,7 @@ def test_sharp_corner_forces_a_full_stop(setup):
     """Sans arc de raccordement, changer de direction demanderait une
     acceleration infinie : le planificateur DOIT s'arreter."""
     cfg, der, kin = setup
-    wp = np.array([[-80.0, 0.0, -450.0], [0.0, 0.0, -450.0], [0.0, 80.0, -450.0]])
+    wp = np.array([[-80.0, 0.0, -282.0], [0.0, 0.0, -282.0], [0.0, 80.0, -282.0]])
     path = blend_corners(wp, 0.0)
     lim = limit_curve(kin, path, cfg, der)
     prof = plan_profile(lim)
@@ -418,18 +423,18 @@ def test_corner_tolerance_is_not_the_lever_on_joint_accel(setup):
 def test_unreachable_path_raises_with_a_useful_message(setup):
     """Mieux vaut refuser que produire une trajectoire avec un trou."""
     cfg, der, kin = setup
-    wp = np.array([[0.0, 0.0, -450.0], [0.0, 0.0, -2000.0]])
+    wp = np.array([[0.0, 0.0, -282.0], [0.0, 0.0, -2000.0]])
     with pytest.raises(PlanningError, match="espace atteignable"):
         plan_waypoints(kin, wp, cfg, der)
 
 
 def test_duplicate_waypoints_are_collapsed(setup):
     cfg, der, kin = setup
-    wp = np.array([[0.0, 0, -450], [0.0, 0, -450], [60.0, 0, -450]])
+    wp = np.array([[0.0, 0, -282], [0.0, 0, -282], [60.0, 0, -282]])
     result = plan_waypoints(kin, wp, cfg, der)
     assert result.path.length == pytest.approx(60.0)
 
 
 def test_single_point_is_refused():
     with pytest.raises(ValueError, match="au moins deux points"):
-        blend_corners(np.array([[0.0, 0.0, -450.0]]), 1.0)
+        blend_corners(np.array([[0.0, 0.0, -282.0]]), 1.0)

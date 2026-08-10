@@ -32,18 +32,18 @@ Robot Delta/
 │  │  ├─ limits.py               vitesse/accél. max admissibles le long du chemin
 │  │  ├─ timing.py               calcul du profil temporel
 │  │  ├─ trajectory.py           l'objet Trajectory (résultat validé)
-│  │  └─ stepgen.py              conversion angles → pas moteur
+│  │  └─ stepgen.py       ✅      conversion angles → pas moteur
 │  │
 │  ├─ dynamics/                  ← « quel moteur ? » (dimensionnement)
 │  │  ├─ __init__.py
 │  │  └─ torque.py               bilan de couple par axe, tâche 1.8
 │  │
 │  ├─ robot/                     ← « parler à la machine »
-│  │  ├─ __init__.py
-│  │  ├─ protocol.py             encodage/décodage des trames (aucune I/O)
-│  │  ├─ transport.py            le port série concret
-│  │  ├─ client.py               machine d'état, homing, streaming
-│  │  └─ fake.py                 robot simulé, pour tester sans matériel
+│  │  ├─ __init__.py      ✅
+│  │  ├─ protocol.py      ✅      encodage/décodage des trames (aucune I/O)
+│  │  ├─ transport.py     ✅      le port série concret
+│  │  ├─ client.py        ✅      machine d'état, homing, streaming
+│  │  └─ fake.py          ✅      robot simulé, pour tester sans matériel
 │  │
 │  ├─ server/                    ← « parler au navigateur »
 │  │  ├─ __init__.py
@@ -85,16 +85,17 @@ Robot Delta/
 │  ├─ convert_cad.py             STEP → GLTF — inutile pour ce projet (Q7)
 │  ├─ check_js_parity.py         compare l'IK JS et l'IK Python
 │  ├─ plot_workspace.py          figures matplotlib pour la doc
-│  └─ bench_stream.py            mesure la robustesse du streaming série
+│  └─ bench_stream.py    ✅       mesure la robustesse du streaming série
 │
 ├─ tests/
 │  ├─ test_config.py     ✅
 │  ├─ test_kinematics.py ✅
 │  ├─ test_torque.py     ✅
 │  ├─ test_motion.py     ✅       chemins, limites, profil, trajectoire
-│  ├─ test_stepgen.py
-│  ├─ test_protocol.py
-│  └─ test_client_with_fake.py
+│  ├─ test_stepgen.py    ✅       pas de dérive, fusion, bornes de trame
+│  ├─ test_protocol.py   ✅       CRC, resynchronisation, charges utiles
+│  ├─ test_fake.py       ✅       machine d'état, contrôle de flux, pannes
+│  └─ test_client_with_fake.py ✅ contrôle de flux, pannes injectées
 │
 ├─ Firmware/                     ← firmware Arduino + ses outils hôte
 │  └─ tools/                     outils qui PARLENT au firmware (série)

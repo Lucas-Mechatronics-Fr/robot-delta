@@ -85,14 +85,14 @@ Un panneau latéral avec une ligne par point : X, Y, Z en millimètres, plus que
 ```
   ┌─ Points de passage ──────────────────────────┐
   │  #   X       Y       Z      Options          │
-  │  1  -60,0   -60,0  -420,0   ○ arrêt          │
-  │  2  -60,0   -60,0  -480,0   ● arrêt  1,5 s   │
-  │  3   60,0    60,0  -480,0   ○ arrêt          │
-  │  4   60,0    60,0  -420,0   ● arrêt          │
+  │  1  -60,0   -60,0  -260,0   ○ arrêt          │
+  │  2  -60,0   -60,0  -305,0   ● arrêt  1,5 s   │
+  │  3   60,0    60,0  -305,0   ○ arrêt          │
+  │  4   60,0    60,0  -260,0   ● arrêt          │
   │  [+ ajouter]  [importer JSON]  [exporter]    │
   │                                              │
-  │  Durée du cycle : 2,84 s   ·   cadence 21/min│
-  │  Bride : axe A2 à s = 148 mm (bras tendu)    │
+  │  Durée du cycle : 2,52 s   ·   cadence 23/min│
+  │  Bride : axe A2 à s = 133 mm (bras tendu)    │
   └──────────────────────────────────────────────┘
 ```
 
