@@ -10,11 +10,11 @@ Rules:
 
 ## Architecture logicielle
 
-Le dossier `Documentations/architecture/` décrit l'architecture cible du logiciel PC (config, simulation, planification, pilotage). Ses documents partagent des chiffres et des hypothèses ; modifier une valeur à un seul endroit rend le dossier incohérent.
+Le dossier `documentations/architecture/` décrit l'architecture cible du logiciel PC (config, simulation, planification, pilotage). Ses documents partagent des chiffres et des hypothèses ; modifier une valeur à un seul endroit rend le dossier incohérent.
 
 Règles :
-- Avant de répondre à une question sur l'architecture, la simulation, la planification de trajectoire ou le protocole de communication, lire `Documentations/architecture/README.md`.
-- **Dès qu'une décision est prise sur un point listé dans `Documentations/architecture/07-questions-ouvertes.md`** (rapport de réduction, accélération max, streaming/autonome, débit série, type de pince, arrêt d'urgence, découpage CAO, géométrie, fins de course, 4ᵉ axe, PC cible) :
+- Avant de répondre à une question sur l'architecture, la simulation, la planification de trajectoire ou le protocole de communication, lire `documentations/architecture/README.md`.
+- **Dès qu'une décision est prise sur un point listé dans `documentations/architecture/07-questions-ouvertes.md`** (rapport de réduction, accélération max, streaming/autonome, débit série, type de pince, arrêt d'urgence, découpage CAO, géométrie, fins de course, 4ᵉ axe, PC cible) :
   1. consigner la réponse dans `07-questions-ouvertes.md` ;
   2. ouvrir `09-tracabilite.md` et **propager dans chaque fichier listé sur la ligne de cette question**, sans en sauter un ;
   3. mettre à jour l'état de la question et le journal en bas de `09-tracabilite.md`.

@@ -2,7 +2,7 @@
 Tests de la configuration.
 
 Le test qui compte vraiment est `test_derived_matches_documentation` : il
-verrouille les valeurs publiees dans Documentations/architecture/02, pour
+verrouille les valeurs publiees dans documentations/architecture/02, pour
 qu'aucune modification du code ne puisse les faire deriver en silence. Si
 ce test casse, ce n'est pas lui qu'il faut ajuster -- c'est soit le code,
 soit le document, et il faut trancher lequel a raison.

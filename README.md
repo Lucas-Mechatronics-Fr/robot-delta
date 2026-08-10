@@ -3,7 +3,7 @@
 Robot delta 3 axes piloté depuis une simulation, cible : cycle pick-and-place.
 Arduino Uno + CNC Shield V3 + A4988, boucle ouverte en v1.
 
-**Version figée : `0.1.0` — 2026-08-09**
+**Version figée : `0.1.1` — 2026-08-10**
 
 ---
 
@@ -33,7 +33,7 @@ pytest                                 # 49 tests
 | `delta/dynamics/` | bilan de couple — dimensionnement seul, hors pipeline |
 | `configs/` | `delta_v1.yaml` (robot cible), `delta_bench_1axis.yaml` (banc) |
 
-**Vérifications :** aller-retour IK→FK à 2,5·10⁻¹³ mm sur 1737 points · non-régression exacte (10⁻¹²) contre `Simulation/delta_robot_simulation.py` · jacobien analytique = différences finies.
+**Vérifications :** aller-retour IK→FK à 2,5·10⁻¹³ mm sur 1737 points · non-régression exacte (10⁻¹²) contre `simulation/delta_robot_simulation.py` · jacobien analytique = différences finies.
 
 ### Ce qui n'existe pas encore
 
@@ -73,7 +73,7 @@ pytest                                 # 49 tests
 | # | Sujet | Manque |
 |---|---|---|
 | Q2 | Accélération articulaire max | une mesure sur le banc 1 axe |
-| Q4 | 250 000 baud | un test d'écho (outillage prêt dans `Firmware/`) |
+| Q4 | 250 000 baud | un test d'écho (outillage prêt dans `firmware/`) |
 | Q8 | Géométrie | des chiffres, issus du bilan de couple |
 
 ---
@@ -82,12 +82,12 @@ pytest                                 # 49 tests
 
 | | |
 |---|---|
-| [Documentations/architecture/](Documentations/architecture/) | architecture logicielle — commencer par son `README.md` |
-| [Documentations/notes/](Documentations/notes/) | notes techniques datées (mesures, décisions, root causes) |
-| [ProjectTracker/kanban.html](ProjectTracker/kanban.html) | suivi des 13 phases |
+| [documentations/architecture/](documentations/architecture/) | architecture logicielle — commencer par son `README.md` |
+| [documentations/notes/](documentations/notes/) | notes techniques datées (mesures, décisions, root causes) |
+| [project-tracker/kanban.html](project-tracker/kanban.html) | suivi des 13 phases |
 | `graphify-out/` | graphe de connaissances — **non versionné**, à générer par `graphify update .` |
 
-**Règle de maintenance :** toute décision listée dans `Documentations/architecture/07-questions-ouvertes.md` doit être propagée via `09-tracabilite.md`. Voir `CLAUDE.md`.
+**Règle de maintenance :** toute décision listée dans `documentations/architecture/07-questions-ouvertes.md` doit être propagée via `09-tracabilite.md`. Voir `CLAUDE.md`.
 
 ---
 

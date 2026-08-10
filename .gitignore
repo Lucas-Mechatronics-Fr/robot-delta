@@ -15,8 +15,8 @@ graphify-out/
 
 # Figures et captures — regenerables en relancant les scripts qui les
 # produisent. Retirees du depot le 2026-08-09 (4,8 Mo).
-Simulation/*.png
-Simulation/*.gif
+simulation/*.png
+simulation/*.gif
 position_capture.png
 *.mp4
 

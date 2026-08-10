@@ -6,7 +6,7 @@ etat global. Il transforme des objets en octets et des octets en objets,
 point. C'est ce qui le rend testable en une milliseconde -- et c'est ce
 qui permet a fake.py d'exister sans materiel (doc 01).
 
-Format, tel que specifie dans Documentations/architecture/05 :
+Format, tel que specifie dans documentations/architecture/05 :
 
      +------+------+------+------+-----------------+------+
      | SYNC | TYPE | SEQ  | LEN  |    PAYLOAD      | CRC8 |

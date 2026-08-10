@@ -1,7 +1,7 @@
 """
 Cinematique du robot delta a 3 bras.
 
-Portage direct des formules validees dans Simulation/delta_robot_simulation.py
+Portage direct des formules validees dans simulation/delta_robot_simulation.py
 (taches 1.1 a 1.6), avec deux changements et un seul :
 
   1. les constantes globales (Rb, Re, L1, L2, PHI) deviennent une

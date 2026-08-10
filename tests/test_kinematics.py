@@ -4,7 +4,7 @@ Tests de la cinematique.
 Trois familles, par ordre de valeur :
 
   1. NON-REGRESSION : la nouvelle IK doit donner exactement les memes
-     angles que le script d'origine (Simulation/delta_robot_simulation.py,
+     angles que le script d'origine (simulation/delta_robot_simulation.py,
      taches 1.1-1.6). C'est le filet de securite de toute la migration --
      si ce test passe, les formules n'ont pas ete abimees en les
      deplacant.
@@ -52,7 +52,7 @@ def points(kin) -> np.ndarray:
 # 1. Non-regression contre le script d'origine
 # ----------------------------------------------------------------------
 def _legacy_inverse_kinematics(x, y, z, Rb=150.0, Re=50.0, L1=200.0, L2=400.0):
-    """Copie litterale de l'IK de Simulation/delta_robot_simulation.py.
+    """Copie litterale de l'IK de simulation/delta_robot_simulation.py.
 
     Reproduite ici plutot qu'importee : le module d'origine importe scipy
     au chargement (pour fsolve), or scipy n'est volontairement plus une

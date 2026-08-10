@@ -9,7 +9,7 @@ de travail.
 
     theta_point = J(p) @ p_point        J en rad/mm
 
-Derivation (detaillee dans Documentations/architecture/03) : pour chaque
+Derivation (detaillee dans documentations/architecture/03) : pour chaque
 bras, la longueur de l'avant-bras est constante, donc
 
     || p + Re*u_i - E_i(theta_i) ||  =  L2

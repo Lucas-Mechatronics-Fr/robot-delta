@@ -16,7 +16,7 @@ Ce module ne fait AUCUN calcul geometrique : il ne sait pas si un espace
 de travail est atteignable, seulement si les nombres sont plausibles.
 La validation geometrique vit dans kinematics/workspace.py, parce qu'elle
 a besoin de la cinematique -- et que config ne doit jamais dependre de
-kinematics (voir Documentations/architecture/01-arborescence.md).
+kinematics (voir documentations/architecture/01-arborescence.md).
 """
 
 from __future__ import annotations
