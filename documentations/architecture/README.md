@@ -1,7 +1,7 @@
 # Architecture logicielle — Robot Delta
 
 **Version :** 0.1 — **validée**, mise à jour le 2026-08-09
-**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont traitées (9 tranchées, 2 en attente d'une mesure). **Les étapes 1 à 4 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/` et `delta/robot/` au complet : 174 tests, tâches 1.7, 1.8, 8.1, 8.2 et 8.3 closes. Restent `server`, `viewer`, et les sous-commandes `run`/`home`/`jog` de la CLI.
+**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont **toutes tranchées** (dernière : Q2, accélération articulaire, 2026-08-10). **Les étapes 1 à 4 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/` et `delta/robot/` au complet : 174 tests, tâches 1.7, 1.8, 8.1, 8.2 et 8.3 closes. Restent `server`, `viewer`, et les sous-commandes `run`/`home`/`jog` de la CLI.
 
 **Le point dur du streaming est levé (2026-08-09) :** l'occupation minimale du buffer mesurée sur ce PC est de **94 %** en usage normal (`tools/bench_stream.py`), et `transport.py` a été validé contre du matériel réel — 100 000 octets à 23 271 o/s, zéro erreur. Détail dans [06](06-limites-materielles.md#-réserve-du-buffer--160-ms-face-à-windows--mesuré).
 
@@ -9,7 +9,7 @@
 
 **Le facteur à ne jamais oublier : `couple utilisable / couple de maintien = 0,35`.** Mesuré au banc. Un pas-à-pas ne rend en mouvement qu'un tiers de son couple catalogue ; l'ignorer a fait croire pendant une demi-journée qu'une géométrie sans aucune charge utile possible était tenable.
 
-**Cadence (2026-08-10) :** le pick-and-place de référence tient en **1,019 s**, bridé à 97 % par le plafond de confort `cartesian_speed_max` et non par les moteurs. Provisoire — dépend de Q2, qui est devenue plus critique : avec L1 = 120, le planificateur atteint **77 %** d'une limite d'accélération jamais mesurée.
+**Cadence (2026-08-10) :** le pick-and-place de référence tient en **1,019 s**, bridé à 97 % par le plafond de confort `cartesian_speed_max` et non par les moteurs. **Confirmé, plus provisoire** : Q2 tranchée à **9 000 °/s²** mesurés au banc, et le planificateur n'en consomme que **17 %** (1 543 °/s²) — la marge qui semblait avoir fondu avec L1 = 120 (77 % d'une valeur d'attente non mesurée) était en fait confortable.
 
 Ce dossier décrit l'organisation du code qui permettra de :
 
@@ -145,9 +145,9 @@ Pour être clair sur les limites :
 
 ---
 
-## État des décisions (au 2026-08-09)
+## État des décisions (au 2026-08-10)
 
-Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Neuf sont tranchées**, deux attendent une mesure ou des chiffres — état détaillé et checklist de propagation dans [09-tracabilite.md](09-tracabilite.md).
+Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Les onze sont tranchées** — état détaillé et checklist de propagation dans [09-tracabilite.md](09-tracabilite.md).
 
 **Les trois points durs de [06](06-limites-materielles.md) ont trouvé leur réponse :**
 
@@ -156,15 +156,14 @@ Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Neuf
 - 🟢 **Broche pour la pince — résolu.** L'effecteur est un électro-aimant tout-ou-rien (Grove Electromagnet v1.1) sur D12. Aucune broche PWM n'est nécessaire, le conflit avec le Timer1 disparaît. Contrepartie assumée : les objets saisis doivent être ferromagnétiques.
 - 🟠 **Arrêt d'urgence — solution actée, câblage à faire.** Champignon à accrochage coupant physiquement le 12 V, contact auxiliaire vers RST (tâche 6.3). Le dimensionnement du contact attend la mesure de courant réelle.
 
-**Ce qui reste ouvert, et pourquoi :**
-
-| # | Sujet | Ce qui manque | Bloque |
-|---|---|---|---|
-| **Q2** | Accélération articulaire max | une **mesure** sur le banc 1 axe (balayage `accelStepsPerSec2` avec l'encodeur comme juge) | l'étape 3 de [08](08-plan-de-migration.md) peut démarrer avec la valeur d'attente, à condition de la remesurer |
-| **Q8** | Géométrie figée | des **chiffres**, qui découlent du bilan de couple (tâche 1.8) | rien côté logiciel : tout est en fichier de configuration |
+**Plus rien n'est ouvert.** Les trois dernières à être tombées :
 
 **Q4 tranchée (2026-08-09) :** 250 000 baud confirmé par test d'écho sur le matériel réel — pont CH340, 100 000 octets, zéro erreur. Pas de repli à 115 200.
 
-Aucune de ces deux n'empêche de commencer. Le chemin critique de [08](08-plan-de-migration.md) — étapes 1 à 4, config → cinématique → planification → protocole — ne demande ni matériel, ni CAO, ni firmware, et clôt quatre tâches du suivi de projet.
+**Q8 tranchée (2026-08-10) :** géométrie figée à partir du couple mesuré au banc (tâche 1.8, note [3.10](../notes/3.10-couple-utilisable-banc-charge.md)) — L1 = 120 mm, L2 = 300 mm, charge utile 50 g (déduite, pas supposée). Détail dans [07](07-questions-ouvertes.md#-q8--quand-les-paramètres-géométriques-seront-ils-figés-).
+
+**Q2 tranchée (2026-08-10) :** accélération articulaire max mesurée au banc 1 axe (balayage `B`, note [3.11](../notes/3.11-acceleration-max-sous-charge.md)) — **9 000 °/s²**, retenue sous le pire cas observé sur une dispersion de mesures (300 g/110 mm). Le planificateur n'en consomme que 17 %, la cadence de référence (1,019 s) est confirmée. Réserve : une seule charge testée, pas encore la remesure sur robot monté (tâche 9.x). Détail dans [07](07-questions-ouvertes.md#-q2--quelle-accélération-articulaire-maximale-).
+
+Le chemin critique de [08](08-plan-de-migration.md) — étapes 1 à 4, config → cinématique → planification → protocole — ne demandait ni matériel, ni CAO, ni firmware, et clôt plusieurs tâches du suivi de projet.
 
 Deux questions ont par ailleurs fait apparaître du travail qui n'était pas au programme : un **test de charge pignon/courroie** pour valider le couple transmissible (noté en Q2), et une **mesure du courant total des trois moteurs** — l'écart entre l'estimation initiale (4-6 A) et la mesure au banc (~0,2-0,3 A sur un moteur) doit être levé avant de dimensionner quoi que ce soit, d'autant que l'alimentation disponible plafonne à 5 A (noté en Q6).

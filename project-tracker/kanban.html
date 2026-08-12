@@ -662,7 +662,7 @@
   /* === DATA:BEGIN — généré depuis state.json par sync.py, ne pas éditer à la main === */
   const DATA = {
   "project": "Robot Delta",
-  "updated": "2026-08-08",
+  "updated": "2026-08-12",
   "goal": "Robot delta 3 axes fonctionnel, piloté depuis la simulation, capable d'un cycle pick-and-place.",
   "phases": [
     {
@@ -708,16 +708,16 @@
         },
         {
           "num": "1.7",
-          "status": "todo",
+          "status": "done",
           "text": "Profil temporel de vitesse/accélération sur trajectoire, borné par Vmax = 50 RPM sortie",
-          "note": "La simulation anime les trajectoires sans contrainte cinématique réelle. Tant qu'un profil temporel réalisable n'existe pas, l'export vers le firmware (phase 8) produira des consignes inexécutables."
+          "note": "Fait le 2026-08-09 : delta/motion/ (path, limits, timing, trajectory) + `delta plan` + tools/plot_timing.py, 31 tests. Cycle de référence 1,100 s — bridé à 97 % par cartesian_speed_max, pas par les moteurs (33 % de leur vitesse). Provisoire : dépend de Q2, la trajectoire est refusée sous ~830 °/s²."
         },
         {
           "num": "1.8",
-          "status": "todo",
-          "next": true,
+          "status": "done",
           "text": "Bilan de couple statique et dynamique par axe (gravité + inertie plateau + charge utile)",
-          "note": "Étape manquante et bloquante : c'est elle qui valide définitivement NEMA17 + réduction 10.45:1 pour le robot complet, et non plus pour le banc à vide. Le résultat fixe la longueur de bras admissible et la charge utile, donc conditionne toute la CAO (phase 4)."
+          "doc": "3.10-couple-utilisable-banc-charge.md",
+          "note": "Fait le 2026-08-09/10 : banc 1 axe chargé (bras de levier + masse variable). Couple de maintien mesuré 0,925 N·m sortie / 0,093 N·m moteur ; couple utilisable en mouvement 0,324–0,392 N·m sortie (rapport utilisable/maintien = 0,35). A servi de base directe à Q8 (géométrie figée)."
         }
       ]
     },
@@ -735,10 +735,10 @@
         },
         {
           "num": "2.2",
-          "status": "todo",
-          "next": true,
+          "status": "done",
           "text": "Figer les paramètres géométriques : rayon base, rayon plateau, longueur bras, longueur avant-bras",
-          "note": "Découle de 1.3 (atteignabilité) et de 1.8 (couple). Ces 4 cotes sont l'entrée directe de la CAO — les figer avant de dessiner évite de reprendre les pièces."
+          "doc": "2.2-geometrie-figee.md",
+          "note": "Q8 tranchée le 2026-08-10, déduite du couple mesuré (1.8) : base_radius 150 mm, effector_radius 50 mm, upper_arm (L1) 120 mm, forearm (L2) 300 mm. Espace de travail r=120 / Z [-315 ; -250]."
         },
         {
           "num": "2.3",
@@ -832,33 +832,36 @@
         },
         {
           "num": "3.10",
-          "status": "todo",
-          "next": true,
+          "status": "done",
           "text": "Valider le signe de comptage de l'encodeur (ENCODER_DIR_SIGN)",
-          "note": "Petite tâche, mais elle conditionne toute corrélation commande/mesure : un signe faux inverse silencieusement l'erreur de position."
+          "note": "Validé le 2026-08-10 sans inversion (essai de sens 'u', protocole passé avant tout essai de charge — 3.10/3.11 note bench). Conditionnait la corrélation commande/mesure des essais de couple et d'accélération faits le même jour.",
+          "doc": "3.12-validation-sens-encodeur.md"
         },
         {
           "num": "3.11",
-          "status": "todo",
-          "next": true,
+          "status": "done",
           "text": "Corrélation position commandée / position mesurée sous charge moteur",
-          "note": "Utiliser test_vitesse_accel_encodeur_delta (commande 'p', rapport par tour). Clôture la validation du banc et fournit la référence d'erreur à laquelle comparer la machine complète en phase 11."
+          "doc": "3.10-couple-utilisable-banc-charge.md",
+          "note": "Couvert par l'essai va-et-vient ±30° sous charge (commandes 'o'/'c', pas le protocole 'p' prévu à l'origine) : écart cycle commandé/mesuré via l'encodeur, à charge croissante (300 g tenu, 363 g décroche). Fournit la référence d'erreur pour la phase 11."
         },
         {
           "num": "3.12",
-          "status": "todo",
+          "status": "done",
           "text": "Caractériser l'accélération max réelle avant décrochage",
-          "note": "Étape oubliée : 3.9 n'a balayé que la vitesse. L'accélération est l'autre limite de décrochage et c'est elle qui fixe la cadence atteignable du pick-and-place (2.1)."
+          "doc": "3.11-acceleration-max-sous-charge.md",
+          "note": "Fait le 2026-08-10 (Q2) : balayage 'B' à 300 g/110 mm. Décrochage moteur reproductible mais dispersé (9 724–13 031 °/s² sur 5 essais, ~40 %) — un premier balayage grossier avait masqué cette dispersion. joint_accel_max retenu à 9 000 °/s², sous le pire cas observé. Planificateur n'en consomme que 17 %, cadence 1,019 s confirmée. Pas de balayage multi-masses : pas transposable tel quel à l'inertie du robot monté (9.x)."
         },
         {
           "num": "3.13",
-          "status": "todo",
+          "status": "done",
           "text": "Mesurer le couple de maintien et l'échauffement du driver en charge statique",
-          "note": "Étape oubliée, spécifique au delta : à l'arrêt les 3 moteurs tiennent le plateau contre la gravité, courant permanent. Si l'échauffement est rédhibitoire, la réponse est mécanique (réduction plus grande, frein, contrepoids) — donc à savoir avant la CAO."
+          "doc": "3.10-couple-utilisable-banc-charge.md",
+          "note": "Couple de maintien mesuré (857 g à 110 mm, 0,925 N·m sortie / 0,093 N·m moteur), courant 12 V observé stable pendant la montée en charge. Échauffement du driver non chiffré (pas de relevé de température) — à surveiller au montage des 3 axes (6.1) si le courant permanent s'avère élevé, mais ne bloque plus la suite."
         },
         {
           "num": "3.14",
           "status": "todo",
+          "next": true,
           "text": "Reconception du support d'encodeur pour une meilleure position sur la poulie",
           "note": "Itération sur la pièce imprimée validée en 3.7 (alignement / air gap), pour un montage plus propre."
         },
@@ -883,9 +886,10 @@
       "tasks": [
         {
           "num": "4.1",
-          "status": "todo",
+          "status": "done",
           "text": "Choisir la liaison des avant-bras : rotules à billes vissées vs rotules magnétiques + rappel élastique",
-          "note": "Décision structurante et première du bloc : elle fixe le jeu mécanique (donc la précision de 2.1), le coût, et surtout le délai d'approvisionnement. À trancher tôt pour lancer 4.8."
+          "note": "Tranché 2026-08-11 : rotule imprimée en 3D, bille vissée. Débattement mesuré 30°/côté, validé contre le besoin cinématique (24,4° au pire coin, marge 5,6°) — voir note 4.1.",
+          "doc": "4.1-choix-rotule.md"
         },
         {
           "num": "4.2",
@@ -921,7 +925,7 @@
           "num": "4.7",
           "status": "todo",
           "text": "Revue d'assemblage CAO : collisions, débattement -20°/+90°, espace de travail réellement atteint",
-          "note": "Dernier filet avant de dépenser du filament et des pièces : vérifier en CAO que les limites articulaires de 1.6 sont physiquement atteignables sans interférence. Inclut aussi (Q7) : export par pièce mobile sous Onshape, GLTF direct, origine sur chaque axe de rotation, visserie exclue."
+          "note": "Dernier filet avant de dépenser du filament et des pièces : vérifier en CAO que les limites articulaires de 1.6 sont physiquement atteignables sans interférence. Inclut aussi (Q7) : export par pièce mobile sous Onshape, GLTF direct, origine sur chaque axe de rotation, visserie exclue. Vérifier aussi le débattement de rotule au coin (120 ; 0 ; -250) — marge calculée de seulement 5,6° (note 4.1), à confirmer physiquement, pas seulement en CAO."
         },
         {
           "num": "4.8",
@@ -1055,24 +1059,30 @@
       "tasks": [
         {
           "num": "8.1",
-          "status": "todo",
-          "text": "Définir le protocole série : format de commande, acquittement, contrôle de flux"
+          "status": "done",
+          "text": "Définir le protocole série : format de commande, acquittement, contrôle de flux",
+          "doc": "8.1-protocole-serie-et-streaming.md",
+          "note": "Fait le 2026-08-09 : delta/robot/protocol.py (trames + CRC) et fake.py. L'écriture a levé les points laissés implicites par la doc 05 (boutisme, largeurs de champ de STATUS, codes de NAK, plafond de LEN) et corrigé une erreur de chiffre : une trame ACK fait 8 octets, pas 7."
         },
         {
           "num": "8.2",
-          "status": "todo",
+          "status": "done",
           "text": "Export des trajectoires depuis la simulation : points → angles moteur → pas",
-          "note": "La cinématique inverse reste côté PC : l'Uno n'a ni la puissance ni la RAM pour la calculer en temps réel."
+          "doc": "8.1-protocole-serie-et-streaming.md",
+          "note": "Fait le 2026-08-09 : delta/motion/stepgen.py, conversion sans dérive (l'erreur d'arrondi est reportée, pas perdue). La cinématique inverse reste côté PC : l'Uno n'a ni la puissance ni la RAM pour la calculer en temps réel. Complété le 2026-08-12 par approach_program() : mouvement d'approche synchronisé sur tous les axes, bridé à 25 % de joint_accel_max."
         },
         {
           "num": "8.3",
-          "status": "todo",
-          "text": "Streaming avec contrôle de flux : buffer firmware jamais vide ni saturé"
+          "status": "done",
+          "text": "Streaming avec contrôle de flux : buffer firmware jamais vide ni saturé",
+          "doc": "8.1-protocole-serie-et-streaming.md",
+          "note": "Fait le 2026-08-09 : delta/robot/client.py + tools/bench_stream.py. Occupation minimale du buffer mesurée à 94 % en usage normal, 69 % avec une pause de 50 ms injectée, seuil d'alerte à 50 % — c'est ce qui a levé le point orange de la doc 06. Deux défauts trouvés à l'exécution : le contrôle de flux se bloquait en régime établi (il faut sonder, pas seulement écouter les ACK), et l'indicateur d'occupation mesurait le mauvais moment."
         },
         {
           "num": "8.4",
           "status": "todo",
-          "text": "Rejouer une trajectoire simulée complète sur le robot réel"
+          "text": "Rejouer une trajectoire simulée complète sur le robot réel",
+          "note": "Côté PC prêt et éprouvé depuis le 2026-08-09 contre fake.py (injection de fin de course, segment perdu, ACK abîmé, assèchement de buffer) ; sous-commandes delta run/home/jog écrites le 2026-08-12, avec --fake et --port. BLOQUÉE par la phase 7 (firmware 3 axes) : il n'y a aucun firmware en face de --port. Premier jalon quand il existera : delta jog sur le banc 1 axe."
         }
       ]
     },

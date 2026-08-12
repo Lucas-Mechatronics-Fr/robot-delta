@@ -88,11 +88,11 @@ def inverse_kinematics(cfg: RobotConfig, p: np.ndarray) -> np.ndarray: ...
 
 | Grandeur | Géométrie figée | *(pour mémoire : L1=200/L2=400)* |
 |---|---|---|
-| **Temps de cycle** | **1,019 s** ⚠️ provisoire | *1,100 s* |
+| **Temps de cycle** | **1,019 s** | *1,100 s* |
 | Longueur parcourue | 257,6 mm | *287,6 mm* |
 | Vitesse de pointe | 450 mm/s = plafond cartésien × `safety_factor` | *450 mm/s* |
 | Vitesse articulaire de pointe | 152,1 °/s — **51 %** de la limite de 300 | *98,1 °/s — 33 %* |
-| Accélération articulaire de pointe | 1 543 °/s² — **77 %** de la valeur d'attente | *824 °/s² — 41 %* |
+| Accélération articulaire de pointe | 1 543 °/s² — **17 %** de la limite mesurée (9 000) | *824 °/s² — 41 % de la valeur d'attente d'alors* |
 | Échantillons produits | 205 à 5 ms | *222* |
 
 **Ce que ce chiffre apprend :** ce ne sont pas les moteurs qui brident, mais le plafond de confort `cartesian_speed_max` — sur **97 % de la longueur du trajet**. Les 3 % restants sont les deux arrondis de coin. Relever `cartesian_speed_max` reste donc le levier immédiat sur la cadence, avant tout changement matériel.
@@ -101,7 +101,7 @@ def inverse_kinematics(cfg: RobotConfig, p: np.ndarray) -> np.ndarray: ...
 
 > ⚠️ **Le rappel de [03](03-cinematique-et-planification.md) était faux et a été corrigé.** Ignorer le terme `g'(s)·σ²` ne rend pas le résultat conservateur : ce terme *consomme* du budget d'accélération, donc l'omettre rend le plan **optimiste**. Le garde-fou est le contrôle a posteriori `validate()` sur les échantillons, pas l'algorithme. Détail et chiffres dans [03](03-cinematique-et-planification.md#simplification-retenue-pour-la-v1--et-son-vrai-coût).
 
-⚠️ **Ce temps de cycle dépend de Q2, et davantage qu'avant.** Il est calculé avec la valeur d'attente de 2 000 °/s², jamais mesurée. Avec l'ancienne géométrie, le planificateur n'en consommait que 41 % et le seuil de refus était à ~830 °/s² — une marge confortable. **Avec la géométrie figée, il en consomme 77 %.** Si la mesure au banc (commande `B`, note [3.11](../notes/3.11-acceleration-max-sous-charge.md)) donne moins de 1 543 °/s², la trajectoire de référence devra être ralentie. C'est désormais le chiffre à surveiller.
+**Q2 tranchée (2026-08-10) : ce temps de cycle est confirmé, plus provisoire.** La crainte ci-dessus était fondée sur la valeur d'attente de 2 000 °/s² : avec la géométrie figée, le planificateur en consommait 77 %, contre 41 % avant, et le seuil de refus (~830 °/s²) semblait s'être rapproché dangereusement. La mesure au banc (commande `B`, note [3.11](../notes/3.11-acceleration-max-sous-charge.md), 300 g/110 mm) donne **9 000 °/s²** — le planificateur n'en consomme donc que **17 %**. La marge qui semblait avoir fondu était en fait confortable, une fois la vraie limite connue au lieu de la valeur d'attente. Réserve : mesuré sur banc à une seule charge, pas encore sur le robot monté (voir [3.11](../notes/3.11-acceleration-max-sous-charge.md) pour le détail).
 
 ---
 
@@ -132,7 +132,11 @@ def inverse_kinematics(cfg: RobotConfig, p: np.ndarray) -> np.ndarray: ...
 
 **Le point orange de [06](06-limites-materielles.md) est levé :** occupation minimale **94 %** en usage normal sur ce PC, 69 % avec une pause de 50 ms injectée. Et `transport.py` a été validé **contre du matériel réel** (Uno + CH340, sketch d'écho) : 100 000 octets à 23 271 o/s, zéro erreur.
 
-**Ce qui n'est PAS fait, et qui n'était pas dans le périmètre de l'étape :** les sous-commandes `delta run`, `delta home` et `delta jog` de [01](01-arborescence.md#point-dentrée-unique), et surtout **amener le robot au point de départ d'une trajectoire**. `client.run()` refuse aujourd'hui si la position ne correspond pas — c'est le comportement sûr, mais ça veut dire qu'il manque un mouvement d'approche pour que l'ensemble soit utilisable en atelier. À traiter avec la CLI.
+**Complété le 2026-08-12 :** les sous-commandes `delta run`, `delta home` et `delta jog` existent (`delta/cli.py`), avec `--fake`/`--port` pour choisir entre `fake.py` et un port série réel — le firmware 3 axes n'existant pas encore (phase 7), seul `--fake` est éprouvé pour l'instant. `delta home --sequential` reprend la recommandation de la doc 05 (un axe à la fois à la première mise en service). `delta run --speed` expose directement le multiplicateur de `to_steps()`, pour la montée progressive de la tâche 9.1. 12 tests dans `tests/test_cli.py`, dont un bout-en-bout `home` → `jog` ×3 → `run` contre le même faux robot.
+
+**Complété le 2026-08-12 :** **amener le robot au point de départ d'une trajectoire** est maintenant automatisé par `delta run --approach`. `motion/stepgen.py::approach_program()` construit un mouvement articulaire point-à-point : une droite dans l'espace des pas, parcourue par tous les axes EN MÊME TEMPS (chacun au prorata de la distance qu'il doit parcourir), plutôt que 3 `jog` indépendants qui déplaceraient les bras l'un après l'autre et pourraient solliciter le plateau hors de son débattement normal (même risque que le homing simultané, doc 05). Elle réutilise `plan_profile()` de `timing.py` (passe avant/arrière) sans passer par la cinématique — ce n'est pas un chemin cartésien.
+
+**Un piège trouvé et corrigé au passage :** la première version utilisait `joint_accel_max` (9 000 °/s², la valeur mesurée juste sous le décrochage moteur, Q2) comme accélération du mouvement d'approche. Deux problèmes, liés : (1) c'est disproportionné pour un mouvement de confort — une trajectoire planifiée normalement n'en consomme jamais plus de ~20 % ; (2) à cette accélération, la décélération finale va plus vite qu'un `sample_period_ms` (5 ms), donc le dernier segment gardait une cadence moyenne trop élevée pour que `fake.py` (donc, présumément, le futur firmware) le distingue d'un assèchement de buffer — `client.run()` de l'approche elle-même échouait avec un faux ARRET. Corrigé en bridant l'accélération de l'approche à 25 % de `joint_accel_max` (`APPROACH_ACCEL_FRACTION`). Testé bout-en-bout (`tests/test_cli.py::test_run_avec_approche_bout_en_bout`) : `home` → `run --approach` → trajectoire complète, contre le même faux robot.
 
 > C'est l'étape qui rapporte le plus par rapport à l'effort. Elle clôt trois tâches du suivi projet, elle ne demande aucun matériel, et surtout : quand le firmware 3 axes arrivera, le côté PC sera déjà éprouvé. Déboguer *simultanément* un firmware neuf et un client neuf est un exercice bien plus pénible que de déboguer un firmware neuf contre un client dont on sait qu'il est correct.
 
@@ -223,4 +227,4 @@ Ordre de mise en service, en reprenant les tâches 9.x :
 
 **Le chemin critique 1 → 2 → 3 → 4 est parcouru.** Aucune de ces quatre étapes ne demandait de matériel, de CAO, ni de firmware, et les quatre sont faites : les tâches **1.7, 1.8, 8.1, 8.2 et 8.3** sont closes. La suite se partage en deux branches indépendantes — l'étape 5 (viewer), qui ne dépend que de l'étape 3, et l'étape 7 (robot réel), bloquée par le firmware 3 axes de la phase 7.
 
-La seule réponse réellement nécessaire est **Q2** (accélération). L'étape 3 a été menée avec la valeur d'attente, et a produit au passage le seuil au-dessous duquel elle deviendra bloquante : **~830 °/s²**.
+**Q2 (accélération) est désormais tranchée** (9 000 °/s², note [3.11](../notes/3.11-acceleration-max-sous-charge.md)) — l'étape 3, menée avec la valeur d'attente, est confirmée sans recalcul (la mesure reste largement au-dessus du seuil de refus de ~830 °/s² identifié à l'implémentation).

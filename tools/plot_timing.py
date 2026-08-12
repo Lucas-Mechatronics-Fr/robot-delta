@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fig.suptitle(
         f"{cfg.name} - cycle {result.profile.duration:.3f} s "
-        f"(acceleration NON MESUREE, Q2 : {cfg.limits.joint_accel_max:.0f} deg/s2)",
+        f"(acceleration mesuree, Q2 : {cfg.limits.joint_accel_max:.0f} deg/s2)",
         fontsize=11,
     )
     fig.tight_layout()

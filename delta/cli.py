@@ -2,14 +2,21 @@
 Ligne de commande.
 
 Point d'entree unique du projet, pour eviter d'avoir dix scripts qui se
-ressemblent. A ce stade, trois sous-commandes :
+ressemblent :
 
     delta check  configs/delta_v1.yaml
     delta torque configs/delta_v1.yaml [--payload 0.3]
     delta plan   configs/delta_v1.yaml [--waypoints "x,y,z ; x,y,z ; ..."]
+    delta home   configs/delta_v1.yaml (--port COM5 | --fake) [--axis 1]
+    delta jog    configs/delta_v1.yaml (--port COM5 | --fake) --axis 1 --steps 200
+    delta run    configs/delta_v1.yaml (--port COM5 | --fake) [--speed 0.1] [--approach]
 
-Les autres (sim, run, home, jog) arriveront avec les modules
-correspondants.
+`home`/`jog`/`run` parlent le protocole de la doc 05 (`delta/robot/`).
+Le firmware 3 axes n'existe pas encore (phase 7 du suivi de projet) :
+`--fake` substitue `delta/robot/fake.py`, ce qui permet d'eprouver ces
+trois sous-commandes des aujourd'hui, sans materiel -- exactement la
+logique qui a justifie l'ecriture de `fake.py` a l'etape 4 de la doc 08.
+`--port` reste cable pour le jour ou le firmware existe.
 """
 
 from __future__ import annotations
@@ -170,7 +177,11 @@ def cmd_torque(args: argparse.Namespace) -> int:
 
 # Trajectoire de reference du projet : le pick-and-place utilise depuis
 # la tache 1.5, et celui sur lequel la doc 08 attend un temps de cycle.
-DEFAULT_WAYPOINTS = "-60,-60,-420 ; -60,-60,-480 ; 60,60,-480 ; 60,60,-420"
+# REDEFINI le 2026-08-10 : la geometrie a ete figee (Q8, L1 200->120 et
+# L2 400->300), et l'espace de travail est passe de Z [-500 ; -380] a
+# Z [-315 ; -250]. Les anciens points (-420 / -480) sont desormais hors
+# du volume declare (voir REFERENCE_WAYPOINTS dans tests/test_motion.py).
+DEFAULT_WAYPOINTS = "-60,-60,-260 ; -60,-60,-305 ; 60,60,-305 ; 60,60,-260"
 
 
 def _parse_waypoints(text: str) -> np.ndarray:
@@ -233,10 +244,6 @@ def cmd_plan(args: argparse.Namespace) -> int:
           f" | {cfg.limits.cartesian_accel_max:.0f} mm/s2")
     print(f"  tolerance d'arrondi des coins ......... {cfg.planner.corner_tolerance:.2f} mm")
     print(f"  periode d'echantillonnage ............. {cfg.planner.sample_period_ms:.1f} ms")
-    print()
-    print("  ATTENTION : joint_accel_max n'a JAMAIS ete mesuree (question Q2).")
-    print("  2000 deg/s2 est une valeur d'attente. Tout temps de cycle ci-dessous")
-    print("  est provisoire et devra etre recalcule apres la mesure au banc 1 axe.")
 
     print(_rule("chemin"))
     for i, p in enumerate(waypoints):
@@ -295,6 +302,208 @@ def _write_csv(path: str, traj) -> None:
     np.savetxt(path, data, delimiter=",", header=header, comments="", fmt="%.6f")
 
 
+def _add_link_args(parser: argparse.ArgumentParser) -> None:
+    """Options communes a home/jog/run : comment joindre le robot."""
+    link = parser.add_mutually_exclusive_group(required=True)
+    link.add_argument("--port", default=None,
+                       help="port serie reel (ex. COM5) -- necessite le firmware 3 axes")
+    link.add_argument("--fake", action="store_true",
+                       help="parle a delta/robot/fake.py au lieu d'un port reel")
+
+
+def _open_link(args: argparse.Namespace, cfg):
+    """Construit le transport (reel ou simule) demande par --port/--fake."""
+    if args.fake:
+        from .robot import FakeRobot
+        return FakeRobot.from_config(cfg)
+
+    from .robot import SerialTransport, TransportError
+    try:
+        return SerialTransport.from_config(cfg, port=args.port)
+    except TransportError as exc:
+        print(f"\n{exc}\n", file=sys.stderr)
+        raise
+
+
+def cmd_home(args: argparse.Namespace) -> int:
+    """Prise d'origine (protocole de la doc 05, HOME 0x20)."""
+    try:
+        cfg, _der = load_config(args.config)
+    except ConfigError as exc:
+        print(f"\nCONFIGURATION INVALIDE\n{exc}\n", file=sys.stderr)
+        return 1
+
+    from .robot import RobotClient, RobotError
+
+    try:
+        link = _open_link(args, cfg)
+    except Exception:
+        return 1
+
+    client = RobotClient(link, cfg)
+    try:
+        info = client.connect()
+        print(f"connecte : firmware {info.firmware_major}.{info.firmware_minor}, "
+              f"{info.n_axes} axe(s), buffer {info.buffer_slots}")
+        client.motors(True)
+
+        if args.sequential:
+            # Recommandation de la doc 05 pour la premiere mise en
+            # service : un axe a la fois. Les trois bras sont lies par
+            # le plateau ; si un axe atteint son origine pendant que les
+            # deux autres sont loin, la geometrie peut forcer au-dela du
+            # debattement des rotules.
+            for i, axis in enumerate(cfg.axes):
+                print(f"  prise d'origine {axis.name} ({i + 1}/{len(cfg.axes)})...")
+                client.home(axis_mask=1 << i)
+        else:
+            mask = 0b111 if args.axis is None else (1 << (args.axis - 1))
+            client.home(axis_mask=mask)
+
+        status = client.get_status()
+        print(f"\nOK - etat {status.state.name}, position {status.position} pas\n")
+        return 0
+    except RobotError as exc:
+        print(f"\nECHEC DE LA PRISE D'ORIGINE\n  {exc}\n", file=sys.stderr)
+        return 1
+    finally:
+        client.close()
+
+
+def cmd_jog(args: argparse.Namespace) -> int:
+    """Deplacement manuel d'un axe (protocole de la doc 05, JOG 0x22)."""
+    try:
+        cfg, der = load_config(args.config)
+    except ConfigError as exc:
+        print(f"\nCONFIGURATION INVALIDE\n{exc}\n", file=sys.stderr)
+        return 1
+
+    if not 1 <= args.axis <= len(cfg.axes):
+        print(f"\n--axis {args.axis} : attendu entre 1 et {len(cfg.axes)}\n", file=sys.stderr)
+        return 1
+
+    # Par defaut, prudent : 10 % de la vitesse articulaire max. C'est un
+    # mouvement manuel, pas un mouvement planifie -- aucune rampe
+    # d'acceleration ne le protege.
+    default_rate = max(1, round(0.1 * der.joint_speed_max_steps_s))
+    rate = default_rate if args.rate is None else args.rate
+    if not 0 < rate <= 0xFFFF:
+        print(f"\n--rate {rate} hors domaine ]0 ; 65535]\n", file=sys.stderr)
+        return 1
+
+    from .robot import RobotClient, RobotError
+
+    try:
+        link = _open_link(args, cfg)
+    except Exception:
+        return 1
+
+    client = RobotClient(link, cfg)
+    try:
+        client.connect()
+        client.motors(True)
+        client.jog(args.axis - 1, args.steps, rate)
+        status = client.get_status()
+        axis_name = cfg.axes[args.axis - 1].name
+        print(f"\nOK - {axis_name} : {args.steps:+d} pas a {rate} pas/s"
+              f"\n  position {status.position} pas, etat {status.state.name}\n")
+        return 0
+    except RobotError as exc:
+        print(f"\nJOG REFUSE\n  {exc}\n", file=sys.stderr)
+        return 1
+    finally:
+        client.close()
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Rejoue une trajectoire planifiee sur le robot (tache 8.4)."""
+    try:
+        cfg, der = load_config(args.config)
+    except ConfigError as exc:
+        print(f"\nCONFIGURATION INVALIDE\n{exc}\n", file=sys.stderr)
+        return 1
+
+    if cfg.kind != "delta":
+        print("l'execution ne s'applique qu'a une configuration delta", file=sys.stderr)
+        return 1
+
+    try:
+        waypoints = _parse_waypoints(args.waypoints)
+    except ValueError as exc:
+        print(f"\n--waypoints invalide : {exc}\n", file=sys.stderr)
+        return 1
+
+    from .kinematics import DeltaKinematics
+    from .motion import PlanningError, approach_program, plan_waypoints, to_steps
+    from .robot import RobotClient, RobotError, State
+
+    kin = DeltaKinematics(cfg, der)
+    stop_at = set(args.stop_at or [])
+    try:
+        result = plan_waypoints(kin, waypoints, cfg, der, stop_at=stop_at)
+        prog = to_steps(result.trajectory, cfg, der, speed=args.speed)
+    except PlanningError as exc:
+        print(f"\nPLANIFICATION IMPOSSIBLE\n  {exc}\n", file=sys.stderr)
+        return 1
+
+    print(f"\nPlanifie : {result.profile.duration:.3f} s a l'echelle 1.0"
+          f" ({prog.duration:.3f} s a --speed {args.speed:g}), "
+          f"{len(prog.segments)} segment(s)")
+    print(f"  depart {prog.start_steps} pas -> arrivee {prog.end_steps} pas")
+
+    try:
+        link = _open_link(args, cfg)
+    except Exception:
+        return 1
+
+    client = RobotClient(link, cfg)
+    try:
+        info = client.connect()
+        print(f"connecte : firmware {info.firmware_major}.{info.firmware_minor}, "
+              f"{info.n_axes} axe(s), buffer {info.buffer_slots}\n")
+
+        def on_progress(sent: int, total: int) -> None:
+            if not args.quiet and (sent == total or sent % 20 == 0):
+                print(f"  {sent}/{total} segments envoyes", end="\r")
+
+        status = client.get_status()
+        if status.state is not State.READY:
+            raise RobotError(
+                f"robot en {status.state.name}, il faut etre en READY pour "
+                "demarrer (une prise d'origine est-elle faite ?)"
+            )
+        here = tuple(status.position[: len(prog.start_steps)])
+        if here != prog.start_steps:
+            if not args.approach:
+                raise RobotError(
+                    f"le robot est en {here} pas, le programme commence a "
+                    f"{prog.start_steps} pas. Relance avec --approach pour l'y "
+                    "amener (mouvement synchronise sur tous les axes), ou "
+                    "utilise `delta jog` toi-meme."
+                )
+            approach = approach_program(here, prog.start_steps, cfg, der, speed=args.speed)
+            print(f"approche : {here} -> {prog.start_steps} pas "
+                  f"({approach.n_segments} segment(s), {approach.duration:.3f} s)")
+            client.run(approach, on_progress=on_progress)
+            print("  approche terminee\n")
+
+        report = client.run(prog, on_progress=on_progress)
+
+        print(f"\n\nOK - {report.segments_sent} segment(s) executes en "
+              f"{report.wall_duration:.3f} s (annonce {report.planned_duration:.3f} s, "
+              f"ecart {report.timing_error * 1000:+.0f} ms)")
+        print(f"  occupation minimale du buffer : {100.0 * report.min_occupancy:.0f} %")
+        if report.crc_errors:
+            print(f"  ATTENTION : {report.crc_errors} erreur(s) de CRC")
+        print()
+        return 0
+    except RobotError as exc:
+        print(f"\n\nARRET\n  {exc}\n", file=sys.stderr)
+        return 1
+    finally:
+        client.close()
+
+
 def _roundtrip_error(kin, points) -> float:
     """Ecart max entre p et FK(IK(p)) sur un ensemble de points."""
     thetas = kin.inverse(points)
@@ -330,6 +539,46 @@ def main(argv: list[str] | None = None) -> int:
     p_plan.add_argument("--csv", default=None,
                         help="ecrit la trajectoire echantillonnee dans ce fichier")
     p_plan.set_defaults(func=cmd_plan)
+
+    p_home = sub.add_parser("home", help="prise d'origine sur le robot (doc 05)")
+    p_home.add_argument("config", help="chemin du fichier YAML")
+    _add_link_args(p_home)
+    p_home.add_argument("--axis", type=int, default=None, metavar="N",
+                        help="ne prendre l'origine que de l'axe N (1-based) ; "
+                             "par defaut, les trois ensemble")
+    p_home.add_argument("--sequential", action="store_true",
+                        help="prise d'origine axe par axe (recommande la doc 05 "
+                             "pour la premiere mise en service)")
+    p_home.set_defaults(func=cmd_home)
+
+    p_jog = sub.add_parser("jog", help="deplacement manuel d'un axe (doc 05)")
+    p_jog.add_argument("config", help="chemin du fichier YAML")
+    _add_link_args(p_jog)
+    p_jog.add_argument("--axis", type=int, required=True, metavar="N",
+                       help="axe a deplacer, 1-based")
+    p_jog.add_argument("--steps", type=int, required=True,
+                       help="increment signe, en pas")
+    p_jog.add_argument("--rate", type=int, default=None, metavar="PAS_S",
+                       help="cadence en pas/s (defaut : 10 %% de la vitesse max)")
+    p_jog.set_defaults(func=cmd_jog)
+
+    p_run = sub.add_parser("run", help="rejoue une trajectoire sur le robot (tache 8.4)")
+    p_run.add_argument("config", help="chemin du fichier YAML")
+    _add_link_args(p_run)
+    p_run.add_argument("--waypoints", default=DEFAULT_WAYPOINTS,
+                       help="points de passage « x,y,z ; x,y,z ; ... » en mm "
+                            "(defaut : le pick-and-place de reference)")
+    p_run.add_argument("--stop-at", type=int, nargs="*", default=None, metavar="I",
+                       help="indices (0-based) des points ou imposer un arret franc")
+    p_run.add_argument("--speed", type=float, default=1.0, metavar="0..1",
+                       help="multiplicateur global de vitesse (tache 9.1 : "
+                            "monter progressivement de 0.1 a 1.0)")
+    p_run.add_argument("--approach", action="store_true",
+                       help="si le robot n'est pas au point de depart, l'y amener "
+                            "d'abord par un mouvement synchronise sur tous les axes "
+                            "(plutot que refuser, ou bouger un axe a la fois avec jog)")
+    p_run.add_argument("--quiet", action="store_true", help="pas de barre de progression")
+    p_run.set_defaults(func=cmd_run)
 
     args = parser.parse_args(argv)
     return args.func(args)

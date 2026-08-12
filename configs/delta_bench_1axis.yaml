@@ -30,7 +30,7 @@ transmission:
 
 limits:
   joint_speed_max: 300.0    # 50 RPM sortie - marge sous la limite dure ~61 RPM
-  joint_accel_max: 2000.0   # a MESURER sur ce banc meme (Q2)
+  joint_accel_max: 9000.0   # mesure faite sur ce banc, 300 g/110 mm (Q2, note 3.11)
   joint_jerk_max: null
   cartesian_speed_max: 1000.0   # sans objet sur un banc, valeur formelle
   cartesian_accel_max: 10000.0

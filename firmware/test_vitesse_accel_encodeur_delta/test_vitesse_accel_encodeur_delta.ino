@@ -261,17 +261,26 @@ const float TORQUE_TEST_SPAN_DEG  = 100.0; // montee de -50 deg a +50 deg
 const float TORQUE_TEST_NOMINAL_ACCEL = 50000.0;
 
 // Balayage d'acceleration 'B' : montee depuis l'horizontale, la ou le
-// couple de gravite est maximal. Progression geometrique (x1.3) : une
-// progression lineaire gaspillerait la moitie des paliers dans le bas de
-// la plage, sans interet.
+// couple de gravite est maximal. Progression geometrique : une progression
+// lineaire gaspillerait la moitie des paliers dans le bas de la plage, sans
+// interet.
 // Reperes : 92 928 pas/s^2 = 2 000 deg/s^2 = la valeur d'attente de la
 // config ; 1 000 000 pas/s^2 = 21 520 deg/s^2 = le defaut actuel de ce
 // firmware, qui passe A VIDE mais n'a jamais ete eprouve en charge.
-const float ACCEL_TEST_SPAN_DEG   = 70.0;
-const long  ACCEL_SWEEP_START     = 20000;   // ~430 deg/s^2
-const long  ACCEL_SWEEP_END       = 1000000; // ~21 520 deg/s^2
-const long  ACCEL_SWEEP_NUM       = 13;      // numerateur du facteur (13/10)
-const long  ACCEL_SWEEP_DEN       = 10;
+const float ACCEL_TEST_SPAN_DEG   = 30.0; // reduit de 70 (2026-08-10) : la masse ne tient pas sur le banc au-dela de +/-30 deg
+
+// ZOOM (2026-08-10) : plage resserree a 300 g/110 mm, pas fin (x1.05).
+// Premier zoom (605 733-787 452, cf. historique git) invalide : le palier
+// de depart, pourtant tenu 4/4 en balayage large (x1.3), ne tenait plus une
+// fois reteste isole -- reproductibilite douteuse pres du seuil, la plage
+// est donc rouverte plus bas (8 000-15 000 deg/s^2) pour relocaliser la
+// rupture au lieu de la supposer connue. Balayage large d'origine, a
+// restaurer pour tester une autre masse : START=20000 (~430 deg/s^2),
+// END=1000000 (~21 520 deg/s^2), NUM/DEN=13/10 (x1.3).
+const long  ACCEL_SWEEP_START     = 371711;  // ~8 000 deg/s^2
+const long  ACCEL_SWEEP_END       = 696958;  // ~15 000 deg/s^2
+const long  ACCEL_SWEEP_NUM       = 21;      // numerateur du facteur (21/20 = x1.05)
+const long  ACCEL_SWEEP_DEN       = 20;
 
 // Seuils de verdict. La resolution encodeur est de 360/4096 = 0.088 deg :
 // 2 deg valent 23 comptes, tres au-dessus du bruit, et bien en-dessous de
@@ -282,7 +291,7 @@ const float ECART_ARRET_DEG      = 10.0; // au-dela : balayage interrompu
 // Butee logicielle, comptee depuis le zero encodeur (l'horizontale). Le banc
 // n'ayant pas de fin de course, c'est la seule chose qui empeche un essai de
 // partir dans le decor. Large devant les besoins reels (l'essai de couple va
-// de -25 a +65 deg, le balayage d'acceleration de 0 a +70 deg) mais assez
+// de -25 a +65 deg, le balayage d'acceleration de 0 a +30 deg) mais assez
 // serre pour arreter un mouvement aberrant.
 const float TRAVEL_LIMIT_DEG = 120.0;
 

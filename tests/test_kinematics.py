@@ -3,11 +3,15 @@ Tests de la cinematique.
 
 Trois familles, par ordre de valeur :
 
-  1. NON-REGRESSION : la nouvelle IK doit donner exactement les memes
-     angles que le script d'origine (simulation/delta_robot_simulation.py,
-     taches 1.1-1.6). C'est le filet de securite de toute la migration --
-     si ce test passe, les formules n'ont pas ete abimees en les
-     deplacant.
+  1. GEL DE LA FORMULE : l'IK doit donner exactement les memes angles
+     que le script d'origine (Simulation/_archive/delta_robot_simulation.py,
+     taches 1.1-1.6), dont une copie litterale vit plus bas.
+     ATTENTION -- ce n'est plus un filet de migration : le portage est
+     fait et commite, sa surveillance est consommee. Ce que ces deux
+     tests protegent desormais, c'est la FORMULE elle-meme contre une
+     modification involontaire. Corollaire : toute evolution VOLONTAIRE
+     de l'IK devra etre ecrite deux fois, ici et dans le module. C'est le
+     prix assume d'un golden master, pas un test a ajuster en silence.
   2. PROPRIETE : IK -> FK doit reboucler sur le point de depart. Ce seul
      test attrape a peu pres toute erreur de signe, de convention d'angle
      ou de repere.
@@ -169,9 +173,14 @@ def test_unreachable_points_return_nan(kin):
 
 
 def test_shapes(kin):
-    """Un point seul renvoie (3,), N points renvoient (N, 3)."""
-    assert kin.inverse([0.0, 0.0, -450.0]).shape == (3,)
-    assert kin.inverse([[0.0, 0.0, -450.0]] * 5).shape == (5, 3)
+    """Un point seul renvoie (3,), N points renvoient (N, 3).
+
+    Le point etait a z = -450 : depuis le gel de la geometrie (Q8), il
+    est hors d'atteinte (L1 + L2 = 420), et le test ne verifiait donc que
+    la forme d'un tableau de NaN. z = -282 est dans le volume declare.
+    """
+    assert kin.inverse([0.0, 0.0, -282.0]).shape == (3,)
+    assert kin.inverse([[0.0, 0.0, -282.0]] * 5).shape == (5, 3)
     assert kin.elbows(np.zeros(3)).shape == (3, 3)
     assert kin.elbows(np.zeros((4, 3))).shape == (4, 3, 3)
 

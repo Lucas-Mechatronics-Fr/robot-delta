@@ -1,0 +1,10 @@
+# masse 0 g a 110 mm (bras nu neglige, cf. LEVER_MASS_G)  ->  couple sortie 0.000 N.m
+# montee de 30 deg, Vmax fixee a 13939 pas/s ('s' pour interrompre)
+Accel_pas_s2;Accel_deg_s2;Triangulaire;Ecart_comptes;Ecart_deg;Verdict
+20000;430;1;-12;-1.05;tenu
+26000;560;1;-11;-0.97;tenu
+33800;727;1;-12;-1.05;tenu
+43940;946;1;-12;-1.05;tenu
+57122;1229;1;-12;-1.05;tenu
+74258;1598;1;-12;-1.05;tenu
+96535;2078;1;-12;-1.05;tenu

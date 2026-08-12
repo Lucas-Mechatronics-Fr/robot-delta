@@ -1,0 +1,17 @@
+>> Balayage d'acceleration (point 3.11, question Q2)
+# masse 300 g a 110 mm (bras nu neglige, cf. LEVER_MASS_G)  ->  couple sortie 0.324 N.m
+# montee de 30 deg, Vmax fixee a 13939 pas/s ('s' pour interrompre)
+Accel_pas_s2;Accel_deg_s2;Triangulaire;Ecart_comptes;Ecart_deg;Verdict
+371711;8000;0;7;0.62;tenu
+390296;8400;0;3;0.26;tenu
+409810;8820;0;2;0.18;tenu
+430300;9261;0;7;0.62;tenu
+451815;9724;0;7;0.62;tenu
+474405;10210;0;9;0.79;tenu
+498125;10721;0;8;0.70;tenu
+523031;11257;0;12;1.05;tenu
+549182;11820;0;12;1.05;tenu
+576641;12411;0;-329;-28.92;DECROCHE
+# ecart majeur : position perdue, balayage interrompu.
+# Verifier le trait de feutre courroie/poulie AVANT de relancer.
+>> Balayage termine (bras ramene a l'horizontale)

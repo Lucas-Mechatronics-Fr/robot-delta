@@ -64,7 +64,7 @@ transmission:
 # --- LIMITES --------------------------------------------------
 limits:
   joint_speed_max: 300.0    # deg/s = 50 RPM sortie, mesure tache 3.9
-  joint_accel_max: 2000.0   # deg/s^2 - NON MESURE, valeur d'attente (Q2)
+  joint_accel_max: 9000.0   # deg/s^2 - mesure au banc 1 axe, 300 g/110 mm (Q2, note 3.11)
   joint_jerk_max: null
   cartesian_speed_max: 500.0
   cartesian_accel_max: 3000.0

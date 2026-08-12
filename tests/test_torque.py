@@ -106,20 +106,39 @@ def test_static_torque_order_of_magnitude(setup):
     )
 
 
-def test_gravity_torque_vanishes_when_arm_is_vertical(setup):
-    """La composante gravitaire propre du bras varie en cos(theta) : elle
-    doit s'annuler quand le bras pointe droit vers le bas (theta = 90 deg)."""
+def test_arm_gravity_follows_the_cosine_law(setup):
+    """La composante gravitaire propre du bras varie en cos(theta).
+
+    Ce test s'appelait `..._vanishes_when_arm_is_vertical` et se
+    contentait de comparer deux poses. L'annulation exacte n'est pas
+    verifiable sur cette geometrie : theta = 90 deg (bras droit vers le
+    bas) n'est PAS atteignable -- sur l'axe central, theta plafonne a
+    ~86,6 deg a z = -400, juste avant l'extension complete a 420 mm.
+
+    Ce qu'on verifie donc est la loi elle-meme, sans recopier la formule
+    du module : le rapport arm_static / cos(theta) doit etre le MEME
+    partout et sur les trois axes -- c'est ce qui distingue un cos d'un
+    sin, ou d'un bras de levier dependant de la pose. Et, corollaire, la
+    composante s'effondre vers zero a mesure qu'on approche la verticale.
+    """
     kin, masses, _, _ = setup
 
-    # On ne passe pas par une pose : on verifie directement la loi en
-    # comparant deux angles connus, via un point choisi pour chaque.
-    res_flat = torque_at(kin, masses, [0.0, 0.0, -255.0])
-    res_steep = torque_at(kin, masses, [0.0, 0.0, -350.0])
-    assert res_flat is not None and res_steep is not None
+    ratios = []
+    for p in ([0.0, 0.0, -255.0], [0.0, 0.0, -300.0], [40.0, -25.0, -280.0],
+              [-60.0, 30.0, -310.0], [0.0, 0.0, -400.0]):
+        res = torque_at(kin, masses, p)
+        assert res is not None
+        cos_t = np.cos(np.deg2rad(res.thetas_deg))
+        ratios.extend(res.arm_static / cos_t)
 
-    # Plus le bras plonge, plus cos(theta) est faible, donc plus la
-    # composante gravitaire du bras est faible en valeur absolue.
-    assert np.abs(res_steep.arm_static).max() < np.abs(res_flat.arm_static).max()
+    ratios = np.array(ratios)
+    assert np.allclose(ratios, ratios[0], rtol=1e-12), ratios
+
+    # A ~86,6 deg, cos vaut 0,06 : il ne reste presque rien du couple
+    # gravitaire du bras compare a la pose haute (~19 deg, cos = 0,95).
+    haut = torque_at(kin, masses, [0.0, 0.0, -250.0])
+    quasi_vertical = torque_at(kin, masses, [0.0, 0.0, -400.0])
+    assert np.abs(quasi_vertical.arm_static).max() < 0.1 * np.abs(haut.arm_static).max()
 
 
 def test_zero_acceleration_gives_zero_dynamic_terms(setup):

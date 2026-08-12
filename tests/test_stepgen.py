@@ -36,12 +36,14 @@ from delta.motion import (
     DURATION_MIN_US,
     PlanningError,
     Trajectory,
+    approach_program,
     joint_steps,
     plan_waypoints,
     to_steps,
 )
 
 CONFIG = FsPath(__file__).resolve().parents[1] / "configs" / "delta_v1.yaml"
+BENCH_CONFIG = FsPath(__file__).resolve().parents[1] / "configs" / "delta_bench_1axis.yaml"
 
 #: Le pick-and-place de reference de la doc 08.
 WAYPOINTS = np.array(
@@ -110,17 +112,22 @@ def test_la_methode_naive_perd_bien_les_pas(setup):
 
 
 def test_pas_de_derive_sur_un_programme_long(setup):
-    """La meme chose vue par to_steps() : 20 000 echantillons, et le
-    cumul des increments tombe exactement sur la cible."""
-    _cfg, der, _kin = setup
+    """La meme chose vue par to_steps(), qui fusionne et redecoupe : le
+    cumul des increments doit tomber exactement sur la cible.
+
+    2 000 echantillons suffisent (10 s de mouvement a 5 ms) : ce que la
+    longueur eprouve ici, c'est la chaine complete, pas la borne d'erreur
+    -- celle-ci est demontree point par point juste en dessous, et ne
+    devient pas plus vraie en la mesurant sur dix fois plus de points.
+    """
+    cfg, der, _kin = setup
     increment_rad = 0.4 / der.steps_per_rad
-    angles = np.arange(20_000)[:, None] * increment_rad * np.ones(3)
-    cfg, der2, _ = setup
+    angles = np.arange(2_000)[:, None] * increment_rad * np.ones(3)
 
-    program = to_steps(synthetic(angles), cfg, der2)
+    program = to_steps(synthetic(angles), cfg, der)
 
-    assert program.total_steps == (8_000, 8_000, 8_000)
-    assert program.end_steps == (8_000, 8_000, 8_000)
+    assert program.total_steps == (800, 800, 800)
+    assert program.end_steps == (800, 800, 800)
 
 
 # ------------------------------------------------- 2. La borne d'erreur
@@ -247,6 +254,124 @@ def test_speed_hors_domaine_refuse(setup, reference, speed):
     cfg, der, _kin = setup
     with pytest.raises(PlanningError, match="multiplicateur"):
         to_steps(reference, cfg, der, speed=speed)
+
+
+
+# --------------------------------------- 5. Le mouvement d'approche
+
+
+def test_approche_sur_place_ne_produit_rien(setup):
+    """Deja au point de depart : aucun segment, pas une trame perdue
+    a attendre pour rien."""
+    cfg, der, _kin = setup
+    program = approach_program((10, -20, 30), (10, -20, 30), cfg, der)
+
+    assert program.n_segments == 0
+    assert program.total_steps == (0, 0, 0)
+    assert program.start_steps == program.end_steps == (10, -20, 30)
+
+
+def test_approche_conserve_exactement_les_pas(setup):
+    """La meme propriete que to_steps() : aucun pas perdu ni invente,
+    quelle que soit la disparite entre axes (l'un immobile, un autre
+    parcourant des milliers de pas)."""
+    cfg, der, _kin = setup
+    current = (0, 0, 0)
+    target = (2_250, -17, 8_431)
+
+    program = approach_program(current, target, cfg, der)
+
+    assert program.total_steps == tuple(t - c for t, c in zip(target, current))
+    assert program.start_steps == current
+    assert program.end_steps == target
+
+
+def test_approche_synchronise_les_axes(setup):
+    """La propriete qui justifie ce module : a AUCUN instant un axe n'a
+    fini de bouger pendant qu'un autre est encore loin de sa cible. Le
+    reproche fait a une suite de jog independants -- forcer le plateau
+    hors de son debattement le temps que les axes en retard rattrapent
+    les autres -- ne doit pas se reproduire ici.
+
+    Verifie en comparant, a chaque instant, la fraction de trajet
+    parcourue par chaque axe a celle du deplacement dominant : l'ecart
+    doit rester borne a moins d'un pas (l'arrondi independant par axe),
+    jamais a une fraction significative du trajet.
+    """
+    cfg, der, _kin = setup
+    current = (0, 0, 0)
+    target = (9_000, 3_000, -450)  # un axe dominant, deux tres differents
+    dominant = max(abs(t - c) for t, c in zip(target, current))
+
+    program = approach_program(current, target, cfg, der)
+
+    pos = np.array(current, dtype=np.int64)
+    cumulative_dominant = 0
+    for seg in program.segments:
+        pos += np.asarray(seg.deltas, dtype=np.int64)
+        cumulative_dominant += max(abs(d) for d in seg.deltas) if any(seg.deltas) else 0
+        # A ce point du programme, la fraction dominante avancee :
+        frac = cumulative_dominant / dominant if dominant else 0.0
+        for axis, (c, t) in enumerate(zip(current, target)):
+            ideal = c + frac * (t - c)
+            assert abs(pos[axis] - ideal) <= 1.0 + 1e-6, (
+                f"axe {axis} desynchronise : {pos[axis]} vs ideal {ideal:.1f}"
+            )
+
+
+def test_approche_respecte_la_vitesse_max(setup, reference):
+    cfg, der, _kin = setup
+    program = approach_program((0, 0, 0), (5_000, -2_000, 1_500), cfg, der)
+
+    # Tolerance large : c'est l'echantillonnage a sample_period_ms qui
+    # produit un leger depassement du plafond continu, pas un bug.
+    assert program.peak_rate <= der.joint_speed_max_steps_s * 1.05
+
+
+def test_approche_speed_etire_le_temps_sans_toucher_aux_pas(setup):
+    cfg, der, _kin = setup
+    current, target = (0, 0, 0), (4_000, 1_000, -800)
+
+    plein = approach_program(current, target, cfg, der, speed=1.0)
+    lent = approach_program(current, target, cfg, der, speed=0.2)
+
+    assert lent.total_steps == plein.total_steps
+    # Tolerance plus large que l'equivalent to_steps() : chaque segment
+    # arrondit sa propre duree a la microseconde, et cette approche n'a
+    # que quelques dizaines de segments sur lesquels lisser l'erreur.
+    assert lent.duration == pytest.approx(5 * plein.duration, rel=1e-4)
+
+
+@pytest.mark.parametrize("speed", [1.5, 0.0, -0.1])
+def test_approche_speed_hors_domaine_refuse(setup, speed):
+    cfg, der, _kin = setup
+    with pytest.raises(PlanningError, match="multiplicateur"):
+        approach_program((0, 0, 0), (100, 0, 0), cfg, der, speed=speed)
+
+
+def test_approche_refuse_un_nombre_d_axes_incoherent(setup):
+    cfg, der, _kin = setup
+    with pytest.raises(PlanningError, match="axe"):
+        approach_program((0, 0, 0), (100, 0), cfg, der)
+
+
+def test_approche_toutes_les_durees_tiennent_dans_la_trame(setup):
+    cfg, der, _kin = setup
+    for speed in (1.0, 0.5, 0.1, 0.02):
+        program = approach_program((0, 0, 0), (6_000, -1_200, 900), cfg, der, speed=speed)
+        for seg in program.segments:
+            assert DURATION_MIN_US <= seg.duration_us <= DURATION_MAX_US
+
+
+def test_approche_marche_a_un_seul_axe():
+    """Le banc 1 axe n'a qu'un moteur : la fonction ne doit pas supposer
+    3 axes en dur."""
+    cfg, der = load_config(BENCH_CONFIG)
+
+    program = approach_program((0,), (12_000,), cfg, der)
+
+    assert program.total_steps == (12_000,)
+    assert program.n_segments > 0
 
 
 def test_le_debit_reste_dans_le_budget(setup, reference):

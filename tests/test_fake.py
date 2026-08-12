@@ -511,7 +511,14 @@ def test_jog_refuse_en_mouvement(pc, clock, robot):
 
 def test_occupation_minimale_du_buffer_est_mesuree(pc, clock, robot):
     """Le chiffre que bench_stream.py ira chercher : sous 50 %, il y a un
-    probleme a traiter avant d'y mettre du materiel (doc 05)."""
+    probleme a traiter avant d'y mettre du materiel (doc 05).
+
+    L'horloge etant manuelle, la valeur est ARITHMETIQUE, pas
+    statistique : 8 emplacements remplis, plus un seul segment envoye
+    ensuite, et 20 ms de marche a 5 ms par segment -- il en reste
+    exactement 4, soit 50 %. Les bornes seules (`0 <= x <= 1`) ne
+    disaient rien : elles etaient vraies avant meme le START.
+    """
     bring_to_ready(pc, clock)
     for _ in range(robot.buffer_slots):
         pc.ask(MsgType.SEGMENT, pack_segment(5, 0, 0, 5000))
@@ -519,5 +526,5 @@ def test_occupation_minimale_du_buffer_est_mesuree(pc, clock, robot):
 
     keep_alive(pc, clock, 0.020, step=0.005)
 
-    assert robot.min_occupancy < 1.0
-    assert 0.0 <= robot.min_occupancy <= 1.0
+    assert robot.segments_executed == 4
+    assert robot.min_occupancy == pytest.approx(0.5)

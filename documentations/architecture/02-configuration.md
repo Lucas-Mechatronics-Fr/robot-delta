@@ -81,7 +81,7 @@ transmission:
 # l'avertissement sous les plafonds cartésiens.
 limits:
   joint_speed_max: 300.0    # °/s — 50 RPM sortie, validé tâche 3.9
-  joint_accel_max: 2000.0   # °/s² — ⚠ NON MESURÉ, valeur d'attente — Q2
+  joint_accel_max: 9000.0   # °/s² — mesuré au banc 1 axe, 300 g/110 mm — Q2, note 3.11
   joint_jerk_max: null      # optionnel, non utilisé en v1
 
   # Plafonds cartésiens. ⚠ CE COMMENTAIRE A ÉTÉ INVERSÉ le 2026-08-10.
@@ -199,8 +199,8 @@ Avec les valeurs ci-dessus :
 | pas par radian | `16727,3 / 2π` | 2 662,0 |
 | **vitesse max en pas/s** | `300 °/s × 46,465` | **13 939 pas/s** |
 | vitesse max après `safety_factor` | `× 0,9` | 12 545 pas/s |
-| accélération max en pas/s² (brute) | `2000 × 46,465` | 92 930 pas/s² |
-| accélération max après `safety_factor` | `× 0,9` | 83 636 pas/s² |
+| accélération max en pas/s² (brute) | `9000 × 46,465` | 418 185 pas/s² |
+| accélération max après `safety_factor` | `× 0,9` | 376 367 pas/s² |
 | longueur bras tendu | `L1 + L2` | 420 mm |
 | résolution angulaire | `1 / 46,465` | 0,0215 ° |
 | origine du comptage de pas | `home_offset` de chaque axe, en rad | 0,0 (à mesurer, tâche 9.2) |

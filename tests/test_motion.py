@@ -142,9 +142,17 @@ def test_profile_respects_acceleration_bound(setup):
 
 
 def test_time_is_strictly_increasing(reference_plan):
-    t = reference_plan.profile.t
-    assert np.all(np.diff(t) >= 0.0)
-    assert t[-1] > 0.0
+    """Strictement : deux echantillons distincts de s ne peuvent pas
+    tomber au meme instant. Un `>= 0` laisserait passer un profil qui
+    stagne -- c'est-a-dire un morceau de chemin parcouru a vitesse nulle,
+    donc jamais parcouru."""
+    prof = reference_plan.profile
+    ds = np.diff(prof.s)
+    dt = np.diff(prof.t)
+
+    assert np.all(ds > 0.0), "grille en s non strictement croissante"
+    assert np.all(dt > 0.0), f"dt minimal {dt.min():.3e} s"
+    assert prof.t[-1] > 0.0
 
 
 def test_backward_pass_is_what_allows_stopping(setup):

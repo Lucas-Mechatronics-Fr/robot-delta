@@ -43,9 +43,19 @@ Une accélération trop optimiste provoque un décrochage **au démarrage de cha
 >
 > **Et elle est devenue plus critique.** Avec L1 = 120 mm, la même vitesse cartésienne demande plus de rotation articulaire : sur le pick-and-place de référence, l'accélération articulaire de pointe atteint **1 543 °/s², soit 77 % des 2 000** — contre une marge bien plus large avec L1 = 200. Le planificateur travaille donc près d'une limite non mesurée.
 >
-> **Mesure à faire :** commande `B` du banc (balayage d'accélération, note [3.11](../notes/3.11-acceleration-max-sous-charge.md)), à une charge représentative de la géométrie figée. L'outillage est en place.
->
 > **Note (2026-08-08), close :** le **test de charge pignon/courroie** évoqué ici a été fait le 2026-08-09. La courroie et la liaison poulie/arbre sont **hors de cause** — chute d'un bloc sans cliquetis, et poulie 11 dents collée sur l'arbre, donc aucune vis de pression en jeu.
+>
+> ---
+>
+> **TRANCHÉE (2026-08-10).** Mesurée au banc 1 axe (firmware `test_vitesse_accel_encodeur_delta.ino`, commande `B`, note [3.11](../notes/3.11-acceleration-max-sous-charge.md)), à **300 g / 110 mm** — une charge délibérément proche du plafond de couple utilisable mesuré en [3.10](../notes/3.10-couple-utilisable-banc-charge.md) (0,324–0,392 N·m), donc à faible marge dynamique disponible.
+>
+> **Le décrochage n'est pas survenu à un seuil unique.** Un premier balayage grossier (pas ×1,3) trouvait le même palier de rupture sur 4 essais — un résultat trompeur : un second balayage fin (pas ×1,05) a montré que la rupture varie en réalité entre **9 724 °/s² (pire cas)** et **13 031 °/s² (meilleur cas)** sur 5 essais identiques, une dispersion d'environ 40 % que le pas grossier ne pouvait pas voir. La rupture elle-même reste nette à chaque essai (décrochage moteur confirmé, courroie hors de cause au trait de feutre) — c'est sa localisation qui varie, pas sa nature.
+>
+> **Valeur retenue : `joint_accel_max` = 9 000 °/s²** — sous le pire cas observé (9 724 °/s², tenu 5/5), marge d'environ 8 %. Décision assumée de rester sous la pire mesure plutôt que sous la moyenne (~12 000 °/s², où 3 essais sur 5 cassent).
+>
+> **Conséquence sur la cadence :** 9 000 °/s² représente **~4,5× la valeur d'attente (2 000)** et le planificateur n'en consomme que **17 %** (1 543 °/s², contre 77 % de l'ancienne valeur d'attente). Le temps de cycle de référence (1,019 s) est donc confirmé, pas à recalculer.
+>
+> **Réserve explicite :** une seule masse mesurée (300 g/110 mm), pas de balayage multi-masses — la pente qui transposerait proprement à l'inertie réelle du robot (bras + plateau + charge, différente de celle du banc) n'a pas été établie. À remesurer sur le robot monté une fois cette inertie connue (tâche 9.x). Détail complet, tableaux et décisions dans la note [3.11](../notes/3.11-acceleration-max-sous-charge.md).
 
 ---
 
@@ -231,7 +241,7 @@ Le viewer tourne dans un navigateur, le cœur en Python. Deux choses à savoir :
 | # | Question | Impact | Bloque |
 |---|---|---|---|
 | Q1 | Rapport de réduction 11→115 ? | 🔴 | tous les chiffres de conversion |
-| Q2 | Accélération articulaire max ? | 🔴 | le planificateur (`motion/timing.py`) |
+| Q2 | Accélération articulaire max ? | 🔴 ✅ tranchée | rien — 9 000 °/s² mesurés, cadence confirmée |
 | Q3 | Streaming ou autonome ? | 🔴 | `robot/`, le firmware, le choix de carte |
 | Q4 | 250 000 baud accepté ? | 🟠 ✅ tranchée | rien — confirmé, zéro erreur au test |
 | Q5 | Pince tout-ou-rien ou proportionnelle ? | 🟠 | CAO 4.5, électronique, budget broches |

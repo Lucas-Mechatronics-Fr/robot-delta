@@ -23,6 +23,7 @@ from .stepgen import (
     DURATION_MIN_US,
     StepProgram,
     StepSegment,
+    approach_program,
     joint_steps,
     to_steps,
 )
@@ -53,6 +54,7 @@ __all__ = [
     "StepProgram",
     "StepSegment",
     "Trajectory",
+    "approach_program",
     "blend_corners",
     "circle_path",
     "corner_radius",

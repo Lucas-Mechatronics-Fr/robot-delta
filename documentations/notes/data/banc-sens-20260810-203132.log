@@ -1,0 +1,23 @@
+=== Test vitesse+rampe avec verification encodeur AS5147U ===
+Pas pour 1 tour de sortie : 16727
+Comptes encodeur pour 1 tour de sortie : 4096
+Commandes :
+  s = start/stop
+  + / - = vitesse max +/-5000 pas/s (prend effet au prochain tour)
+  a / z = acceleration +/-5000 pas/s^2 (prend effet au prochain tour)
+  d / e = desactiver / reactiver le driver
+  p = position actuelle (commandee vs encodeur)
+  r = remise a zero des compteurs de position
+  b = balayage vitesse max (14000 a 19000 pas/s par pas de 250, CSV commandee/mesuree)
+  --- essais sous charge (bras de levier + masse) ---
+  m<n> = masse posee, en g (ex : m1200)
+  l<n> = rayon d'accrochage, en mm (ex : l110)
+  v<n> = vitesse max, en RPM de sortie (ex : v25)
+  A<n> = acceleration, en deg/s2 de sortie (ex : A200)
+  u = essai de sens (10 deg lents) : "avant" doit MONTER
+  o = va-et-vient +/-30 deg, 20 cycles, CSV ecart par cycle
+  c = essai de COUPLE (traverse l'horizontale, rampant puis nominal)
+  B = balayage d'ACCELERATION (Q2)
+  Protocole : bras a l'HORIZONTALE, 'r' pour y poser le zero,
+  'u' pour verifier le sens, puis 'c' ou 'B'.
+Vitesse max : 13939.17 pas/s   Acceleration : 1000000.00 pas/s^2  (pris en compte au prochain tour)

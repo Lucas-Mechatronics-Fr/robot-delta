@@ -37,12 +37,33 @@ import numpy as np
 
 from ..config.derived import Derived
 from ..config.schema import RobotConfig
-from .limits import PlanningError
+from .limits import LimitCurve, PlanningError
+from .timing import plan_profile
 from .trajectory import Trajectory
 
 #: Bornes de `duration_us` dans la trame SEGMENT (doc 05).
 DURATION_MIN_US = 1_000
 DURATION_MAX_US = 65_535
+
+#: Fraction de `joint_accel_max` utilisee par defaut pour un mouvement
+#: d'approche. PAS 1.0, pour deux raisons :
+#:
+#: 1. `joint_accel_max` est la valeur mesuree juste SOUS le decrochage
+#:    moteur en charge (doc 07, Q2 -- 9 000 deg/s2, banc 1 axe). Un
+#:    mouvement de confort n'a aucune raison de la cotoyer comme le
+#:    fait un essai de caracterisation : les trajectoires planifiees
+#:    normalement (to_steps(), bridees par cartesian_accel_max) n'en
+#:    consomment jamais plus de ~20 % sur le pick-and-place de
+#:    reference.
+#: 2. Consequence technique du point 1 : a pleine acceleration, la
+#:    decroissance de vitesse en fin de mouvement va plus vite que
+#:    `sample_period_ms`, donc le DERNIER segment garde une cadence
+#:    moyenne trop elevee pour que le firmware distingue une fin de
+#:    trajectoire propre d'un assechement de buffer (le meme piege que
+#:    to_steps() a du corriger, doc 08 etape 4 -- sauf que la ici
+#:    aucune fusion de segment ne peut compenser une rampe simplement
+#:    trop courte).
+APPROACH_ACCEL_FRACTION = 0.25
 
 
 @dataclass(frozen=True)
@@ -168,6 +189,120 @@ def to_steps(
     if program.total_steps != expected:
         raise PlanningError(  # pragma: no cover - filet, jamais atteint
             f"incoherence interne du generateur de pas : {program.total_steps} "
+            f"increments cumules pour {expected} attendus"
+        )
+    return program
+
+
+def approach_program(
+    current_steps: tuple[int, ...],
+    target_steps: tuple[int, ...],
+    cfg: RobotConfig,
+    der: Derived,
+    speed: float = 1.0,
+    accel_fraction: float = APPROACH_ACCEL_FRACTION,
+) -> StepProgram:
+    """Mouvement d'approche : amene les axes, ENSEMBLE, vers `target_steps`.
+
+    C'est ce qu'il manque a `client.run()` (doc 08, etape 4) : il refuse
+    de demarrer si le robot n'est pas exactement au point de depart du
+    programme, et jog() ne bouge qu'un axe a la fois. Enchainer 3 jog
+    independants deplacerait les bras l'un apres l'autre -- exactement
+    le risque deja identifie pour le homing simultane (doc 05) : le
+    plateau, lie aux trois bras, peut se retrouver force au-dela du
+    debattement normal des rotules le temps que les axes en retard
+    rattrapent les autres.
+
+    A la difference de `to_steps()`, il n'y a ici ni chemin cartesien ni
+    cinematique inverse : c'est un mouvement ARTICULAIRE point-a-point,
+    une droite dans l'espace des pas parcourue par tous les axes en
+    meme temps, chacun au prorata de la distance qu'il doit parcourir.
+    Le profil de vitesse reutilise `plan_profile()` de `timing.py` --
+    elle ne travaille que sur des tableaux (s, sigma_max, accel_max),
+    sans rien savoir de la geometrie delta, donc elle vaut aussi bien
+    pour cette droite en pas que pour un chemin cartesien.
+
+    Decision assumee (2026-08-12) : la vitesse de croisiere n'est PAS
+    bridee comme l'acceleration -- `joint_speed_max_steps_s` est deja
+    la vitesse de FONCTIONNEMENT validee (tache 3.9, aucune perte de
+    pas en usage soutenu a 50 RPM), pas une valeur mesuree au bord de
+    la rupture comme `joint_accel_max`. Rien ne justifie de rouler plus
+    lentement qu'ailleurs sur le robot pour ce mouvement precis. Ne pas
+    reintroduire un plafond ici sans une raison nouvelle.
+    """
+    if not 0.0 < speed <= 1.0:
+        raise PlanningError(
+            f"speed = {speed} : le multiplicateur doit etre dans ]0 ; 1]. "
+            "Au-dela de 1, on executerait plus vite que ce que le "
+            "planificateur a valide."
+        )
+    if len(current_steps) != len(target_steps):
+        raise PlanningError(
+            f"{len(current_steps)} axe(s) en position courante, "
+            f"{len(target_steps)} en cible : nombre d'axes incoherent"
+        )
+    if not 0.0 < accel_fraction <= 1.0:
+        raise PlanningError(
+            f"accel_fraction = {accel_fraction} : doit etre dans ]0 ; 1]"
+        )
+
+    current = np.asarray(current_steps, dtype=np.int64)
+    target = np.asarray(target_steps, dtype=np.int64)
+    delta = target - current
+    distance = int(np.max(np.abs(delta)))
+
+    if distance == 0:
+        return StepProgram(
+            segments=[], start_steps=current_steps, end_steps=target_steps,
+            config_revision=cfg.revision,
+        )
+
+    n = int(np.clip(distance, 2, 1000))
+    s = np.linspace(0.0, float(distance), n)
+    n_axes = len(current_steps)
+    limits = LimitCurve(
+        s=s,
+        sigma_max=np.full(n, der.joint_speed_max_steps_s),
+        accel_max=np.full(n, der.joint_accel_max_steps_s2 * accel_fraction),
+        binding=np.zeros(n, dtype=int),
+        g=np.zeros((n, n_axes)),
+    )
+    profile = plan_profile(limits)
+    if profile.duration <= 0.0:
+        raise PlanningError("duree nulle : rien a envoyer")  # pragma: no cover
+
+    dt = cfg.planner.sample_period_ms / 1000.0
+    times = np.arange(0.0, profile.duration, dt)
+    if len(times) == 0 or times[-1] < profile.duration - 1e-12:
+        times = np.append(times, profile.duration)
+
+    s_t = np.interp(times, profile.t, profile.s)
+    # Meme technique qu'ailleurs dans ce module : cible ABSOLUE a chaque
+    # echantillon, jamais d'increment ajoute a un increment -- l'erreur
+    # d'arrondi reste bornee a un demi-pas, elle ne s'accumule pas.
+    fraction = s_t / distance
+    targets = current[None, :] + np.rint(fraction[:, None] * delta[None, :]).astype(np.int64)
+    targets[-1] = target  # verrouille l'arrivee malgre l'arrondi
+
+    deltas = np.diff(targets, axis=0)
+    durations_us = np.rint(np.diff(times) * 1e6 / speed).astype(np.int64)
+
+    segments = _pack(deltas, durations_us, cfg.planner.min_segment_steps)
+    segments = _merge_short_tail(
+        segments, int(cfg.planner.sample_period_ms * 1000 / speed)
+    )
+
+    program = StepProgram(
+        segments=segments,
+        start_steps=current_steps,
+        end_steps=target_steps,
+        config_revision=cfg.revision,
+    )
+
+    expected = tuple(int(v) for v in delta)
+    if program.total_steps != expected:
+        raise PlanningError(  # pragma: no cover - filet, jamais atteint
+            f"incoherence interne du generateur d'approche : {program.total_steps} "
             f"increments cumules pour {expected} attendus"
         )
     return program

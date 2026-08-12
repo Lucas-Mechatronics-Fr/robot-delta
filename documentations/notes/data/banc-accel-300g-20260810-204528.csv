@@ -1,0 +1,20 @@
+# masse 300 g a 110 mm (bras nu neglige, cf. LEVER_MASS_G)  ->  couple sortie 0.324 N.m
+# montee de 30 deg, Vmax fixee a 13939 pas/s ('s' pour interrompre)
+Accel_pas_s2;Accel_deg_s2;Triangulaire;Ecart_comptes;Ecart_deg;Verdict
+20000;430;1;-2;-0.18;tenu
+26000;560;1;-1;-0.09;tenu
+33800;727;1;0;0.00;tenu
+43940;946;1;0;0.00;tenu
+57122;1229;1;0;0.00;tenu
+74258;1598;1;-2;-0.18;tenu
+96535;2078;1;-2;-0.18;tenu
+125495;2701;1;0;0.00;tenu
+163143;3511;0;6;0.53;tenu
+212085;4565;0;7;0.62;tenu
+275710;5934;0;7;0.62;tenu
+358423;7714;0;7;0.62;tenu
+465949;10028;0;6;0.53;tenu
+605733;13037;0;9;0.79;tenu
+787452;16948;0;-356;-31.29;DECROCHE
+# ecart majeur : position perdue, balayage interrompu.
+# Verifier le trait de feutre courroie/poulie AVANT de relancer.
