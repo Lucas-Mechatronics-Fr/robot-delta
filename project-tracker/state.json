@@ -115,7 +115,7 @@
         { "num": "8.1", "status": "done", "text": "Définir le protocole série : format de commande, acquittement, contrôle de flux", "doc": "8.1-protocole-serie-et-streaming.md", "note": "Fait le 2026-08-09 : delta/robot/protocol.py (trames + CRC) et fake.py. L'écriture a levé les points laissés implicites par la doc 05 (boutisme, largeurs de champ de STATUS, codes de NAK, plafond de LEN) et corrigé une erreur de chiffre : une trame ACK fait 8 octets, pas 7." },
         { "num": "8.2", "status": "done", "text": "Export des trajectoires depuis la simulation : points → angles moteur → pas", "doc": "8.1-protocole-serie-et-streaming.md", "note": "Fait le 2026-08-09 : delta/motion/stepgen.py, conversion sans dérive (l'erreur d'arrondi est reportée, pas perdue). La cinématique inverse reste côté PC : l'Uno n'a ni la puissance ni la RAM pour la calculer en temps réel. Complété le 2026-08-12 par approach_program() : mouvement d'approche synchronisé sur tous les axes, bridé à 25 % de joint_accel_max." },
         { "num": "8.3", "status": "done", "text": "Streaming avec contrôle de flux : buffer firmware jamais vide ni saturé", "doc": "8.1-protocole-serie-et-streaming.md", "note": "Fait le 2026-08-09 : delta/robot/client.py + tools/bench_stream.py. Occupation minimale du buffer mesurée à 94 % en usage normal, 69 % avec une pause de 50 ms injectée, seuil d'alerte à 50 % — c'est ce qui a levé le point orange de la doc 06. Deux défauts trouvés à l'exécution : le contrôle de flux se bloquait en régime établi (il faut sonder, pas seulement écouter les ACK), et l'indicateur d'occupation mesurait le mauvais moment." },
-        { "num": "8.4", "status": "todo", "text": "Rejouer une trajectoire simulée complète sur le robot réel", "note": "Côté PC prêt et éprouvé depuis le 2026-08-09 contre fake.py (injection de fin de course, segment perdu, ACK abîmé, assèchement de buffer) ; sous-commandes delta run/home/jog écrites le 2026-08-12, avec --fake et --port. BLOQUÉE par la phase 7 (firmware 3 axes) : il n'y a aucun firmware en face de --port. Premier jalon quand il existera : delta jog sur le banc 1 axe." }
+        { "num": "8.4", "status": "blocked", "text": "Rejouer une trajectoire simulée complète sur le robot réel", "note": "Côté PC prêt et éprouvé depuis le 2026-08-09 contre fake.py (injection de fin de course, segment perdu, ACK abîmé, assèchement de buffer) ; sous-commandes delta run/home/jog écrites le 2026-08-12, avec --fake et --port. BLOQUÉE par la phase 7 (firmware 3 axes) : il n'y a aucun firmware en face de --port. Premier jalon quand il existera : delta jog sur le banc 1 axe." }
       ]
     },
     {
@@ -171,6 +171,19 @@
         { "num": "13.1", "status": "todo", "text": "Carters de protection et rangement définitif des câbles" },
         { "num": "13.2", "status": "todo", "text": "Documentation utilisateur et procédure de mise en route" },
         { "num": "13.3", "status": "todo", "text": "Procédure de maintenance : tension des courroies, contrôle du jeu aux rotules" }
+      ]
+    },
+    {
+      "id": "viewer",
+      "name": "Viewer 3D & simulation interactive",
+      "track": "parallel",
+      "tasks": [
+        { "num": "14.1", "status": "done", "text": "Serveur WebSocket + viewer 3D procédural (Three.js déposé en local)", "doc": "14.1-viewer-3d.md", "note": "Fait le 2026-08-12 (étape 5 du plan de migration) : delta/server/ + viewer/, lancés par `delta sim`. Robot dessiné depuis la seule géométrie de la config — aucun modèle CAO requis, ce qui reste le mode de secours permanent. Affiche aussi l'enveloppe réellement atteignable à côté du cylindre déclaré (ajout non prévu par la doc 04)." },
+        { "num": "14.2", "status": "done", "text": "Lecture à l'horloge murale, tube coloré par la vitesse, graphes d'angles et de vitesses", "doc": "14.1-viewer-3d.md", "note": "La promesse « ce que tu vois est ce que le robot fera » : le viewer rejoue le même objet Trajectory que stepgen convertit en pas, interpolé entre échantillons à 200 Hz. Si l'animation dure 1,019 s, le robot met 1,019 s. Deux tests le figent, un de chaque côté de la WebSocket." },
+        { "num": "14.3", "status": "done", "text": "Port JS de la cinématique inverse, sous surveillance d'un test de parité", "doc": "14.1-viewer-3d.md", "note": "viewer/src/kinematics-preview.js valide un point à la frappe sans aller-retour réseau. tools/check_js_parity.py compare les deux implémentations sur 859 points : écart max 2,1e-13 °. Deux copies d'une même formule finissent toujours par diverger — celle-ci n'a le droit d'exister que sous ce test." },
+        { "num": "14.4", "status": "todo", "next": true, "text": "Placement des points de passage à la souris (TransformControls, contrainte de plan, aimantation à l'enveloppe)", "note": "Étape 6 du plan de migration, moitié « drag 3D ». Ne dépend de rien : ni de la CAO, ni du firmware. C'est le seul travail logiciel encore engageable aujourd'hui sans attendre une autre phase." },
+        { "num": "14.5", "status": "blocked", "text": "Chargement des modèles CAO (GLTF) et anchors.yaml dans le viewer", "note": "BLOQUÉE par la phase 4 : aucun .glb n'existe. Q7 tranchée (export Onshape par pièce mobile, origines sur les axes de rotation) ; le viewer bascule en mode procédural tant que assets.enabled est faux, donc l'absence de modèle n'empêche jamais de travailler." },
+        { "num": "14.6", "status": "blocked", "text": "Piloter le robot depuis le viewer (connect / home / run / hold / abort)", "note": "BLOQUÉE par la phase 7, comme 8.4. Le message robot_cmd existe et répond aujourd'hui un refus explicite qui dit pourquoi et par où passer (delta run --fake) — un bouton mort coûte plus cher qu'un refus argumenté." }
       ]
     }
   ]

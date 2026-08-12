@@ -1080,7 +1080,7 @@
         },
         {
           "num": "8.4",
-          "status": "todo",
+          "status": "blocked",
           "text": "Rejouer une trajectoire simulée complète sur le robot réel",
           "note": "Côté PC prêt et éprouvé depuis le 2026-08-09 contre fake.py (injection de fin de course, segment perdu, ACK abîmé, assèchement de buffer) ; sous-commandes delta run/home/jog écrites le 2026-08-12, avec --fake et --port. BLOQUÉE par la phase 7 (firmware 3 axes) : il n'y a aucun firmware en face de --port. Premier jalon quand il existera : delta jog sur le banc 1 axe."
         }
@@ -1221,6 +1221,53 @@
           "num": "13.3",
           "status": "todo",
           "text": "Procédure de maintenance : tension des courroies, contrôle du jeu aux rotules"
+        }
+      ]
+    },
+    {
+      "id": "viewer",
+      "name": "Viewer 3D & simulation interactive",
+      "track": "parallel",
+      "tasks": [
+        {
+          "num": "14.1",
+          "status": "done",
+          "text": "Serveur WebSocket + viewer 3D procédural (Three.js déposé en local)",
+          "doc": "14.1-viewer-3d.md",
+          "note": "Fait le 2026-08-12 (étape 5 du plan de migration) : delta/server/ + viewer/, lancés par `delta sim`. Robot dessiné depuis la seule géométrie de la config — aucun modèle CAO requis, ce qui reste le mode de secours permanent. Affiche aussi l'enveloppe réellement atteignable à côté du cylindre déclaré (ajout non prévu par la doc 04)."
+        },
+        {
+          "num": "14.2",
+          "status": "done",
+          "text": "Lecture à l'horloge murale, tube coloré par la vitesse, graphes d'angles et de vitesses",
+          "doc": "14.1-viewer-3d.md",
+          "note": "La promesse « ce que tu vois est ce que le robot fera » : le viewer rejoue le même objet Trajectory que stepgen convertit en pas, interpolé entre échantillons à 200 Hz. Si l'animation dure 1,019 s, le robot met 1,019 s. Deux tests le figent, un de chaque côté de la WebSocket."
+        },
+        {
+          "num": "14.3",
+          "status": "done",
+          "text": "Port JS de la cinématique inverse, sous surveillance d'un test de parité",
+          "doc": "14.1-viewer-3d.md",
+          "note": "viewer/src/kinematics-preview.js valide un point à la frappe sans aller-retour réseau. tools/check_js_parity.py compare les deux implémentations sur 859 points : écart max 2,1e-13 °. Deux copies d'une même formule finissent toujours par diverger — celle-ci n'a le droit d'exister que sous ce test."
+        },
+        {
+          "num": "14.4",
+          "status": "todo",
+          "next": true,
+          "text": "Placement des points de passage à la souris (TransformControls, contrainte de plan, aimantation à l'enveloppe)",
+          "note": "Étape 6 du plan de migration, moitié « drag 3D ». Ne dépend de rien : ni de la CAO, ni du firmware. C'est le seul travail logiciel encore engageable aujourd'hui sans attendre une autre phase."
+        },
+        {
+          "num": "14.5",
+          "status": "blocked",
+          "text": "Chargement des modèles CAO (GLTF) et anchors.yaml dans le viewer",
+          "note": "BLOQUÉE par la phase 4 : aucun .glb n'existe. Q7 tranchée (export Onshape par pièce mobile, origines sur les axes de rotation) ; le viewer bascule en mode procédural tant que assets.enabled est faux, donc l'absence de modèle n'empêche jamais de travailler."
+        },
+        {
+          "num": "14.6",
+          "status": "blocked",
+          "text": "Piloter le robot depuis le viewer (connect / home / run / hold / abort)",
+          "note": "BLOQUÉE par la phase 7, comme 8.4. Le message robot_cmd existe et répond aujourd'hui un refus explicite qui dit pourquoi et par où passer (delta run --fake) — un bouton mort coûte plus cher qu'un refus argumenté."
         }
       ]
     }
