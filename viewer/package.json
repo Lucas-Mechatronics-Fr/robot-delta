@@ -1,0 +1,7 @@
+{
+  "name": "delta-viewer",
+  "private": true,
+  "type": "module",
+  "description": "Marque viewer/src comme des modules ES. Le navigateur le sait deja (script type=module) ; c'est node qui a besoin de ce fichier, pour tools/check_js_parity.py.",
+  "//": "Aucune dependance npm : Three.js est depose par tools/fetch_three.py dans vendor/."
+}

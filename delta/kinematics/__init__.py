@@ -7,6 +7,7 @@ from .workspace import (
     check_point,
     cylinder_samples,
     is_reachable,
+    reach_envelope,
     suggest_fix,
     validate_workspace,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "jacobian_numeric",
     "joint_speed_for",
     "max_path_speed",
+    "reach_envelope",
     "suggest_fix",
     "validate_workspace",
 ]

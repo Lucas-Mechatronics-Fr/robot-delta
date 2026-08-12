@@ -142,23 +142,35 @@ def inverse_kinematics(cfg: RobotConfig, p: np.ndarray) -> np.ndarray: ...
 
 ---
 
-## Étape 5 — Le viewer, version utile
+## Étape 5 — Le viewer, version utile — ✅ **faite le 2026-08-12**
 
 **Objectif :** ouvrir un navigateur, saisir des points, voir le robot se déplacer à la bonne vitesse.
 
-| À faire |
-|---|
-| `server/app.py` : HTTP + WebSocket |
-| `viewer/` : Three.js en local, scène, caméra, grille |
-| `robot-model.js` en mode **procédural** (segments et cylindres — pas encore de CAO) |
-| Saisie **numérique** des waypoints |
-| Lecture à l'horloge murale + tube coloré par la vitesse |
-| Graphes d'angles et de vitesses |
-| `kinematics-preview.js` repris du HTML existant + `tools/check_js_parity.py` |
+| À faire | État |
+|---|---|
+| `server/app.py` : HTTP + WebSocket | ✅ + `server/messages.py`, où vit toute la logique |
+| `viewer/` : Three.js en local, scène, caméra, grille | ✅ déposé par `tools/fetch_three.py` (r0.169.0), jamais un CDN |
+| `robot-model.js` en mode **procédural** (segments et cylindres — pas encore de CAO) | ✅ avec les avant-bras en vrais parallélogrammes |
+| Saisie **numérique** des waypoints | ✅ + import/export JSON, validation à la frappe |
+| Lecture à l'horloge murale + tube coloré par la vitesse | ✅ réglette 0,1×–2×, lecture en boucle |
+| Graphes d'angles et de vitesses | ✅ cycle entier + tête de lecture (voir [04](04-simulation-et-viewer.md#ce-que-limplémentation-a-changé)) |
+| `kinematics-preview.js` repris du HTML existant + `tools/check_js_parity.py` | ✅ 859 points, écart max **2,1·10⁻¹³ °** |
 
-**Vérification :** l'animation d'un cycle dure exactement le temps annoncé par `delta plan`. C'est ce qui valide la promesse « ce que tu vois est ce que le robot fera ».
+```bash
+pip install -e .[viewer]        # fastapi, uvicorn, websockets
+python tools/fetch_three.py     # une fois
+delta sim configs/delta_v1.yaml
+```
 
-Volontairement **sans** modèle CAO ni drag 3D à cette étape : le viewer procédural est utilisable, il ne dépend d'aucune réponse à Q7, et il servira de secours permanent quand un modèle sera absent ou faux.
+**Vérification obtenue.** L'animation d'un cycle dure exactement le temps annoncé par `delta plan` — c'est ce qui valide la promesse « ce que tu vois est ce que le robot fera », et c'est tenu par construction : le viewer rejoue le tableau `times` de la `Trajectory`, celui-là même que `stepgen` convertit en pas. Deux tests le figent, un de chaque côté de la WebSocket (`tests/test_server.py`, `viewer/test/playback.test.mjs`). **34 tests ajoutés, 226 au total.**
+
+**Ce que l'étape a appris.**
+
+1. **Le levier sur la cadence se voit maintenant en direct.** Relever `cartesian_speed_max` de 500 à 800 mm/s dans le panneau fait passer le cycle de référence de 1,019 s à **0,979 s** — soit 4 % pour 60 % de plafond en plus. Le chiffre annoncé jusqu'ici (« bridé à 97 % par le plafond cartésien ») restait vrai, mais l'intuition qu'on en tirait était fausse : dès qu'on relâche ce plafond, ce sont la courbure des coins et les moteurs qui reprennent la main presque aussitôt. **Le gain de cadence par simple réglage est réel mais petit** — bien plus petit que le « ~1,5× de performance disponible » qu'on lisait dans le `README`.
+2. **Le viewer est une seconde porte d'entrée de la configuration.** `set_param` aurait pu écrire dans le modèle sans repasser par la validation pydantic. Il repasse par elle, via une liste blanche : une géométrie incohérente est refusée à la souris comme elle l'est dans le YAML.
+3. **Il faut afficher l'enveloppe *atteignable*, pas seulement le cylindre déclaré.** Ce n'était pas prévu. C'est pourtant ce qui rend le placement d'un point compréhensible : on voit d'un coup ce que le cylindre conservateur nous interdit.
+
+Volontairement **sans** modèle CAO ni drag 3D à cette étape : le viewer procédural est utilisable, il ne dépend d'aucune réponse à Q7, et il sert de secours permanent quand un modèle est absent ou faux. Le pilotage du robot depuis le viewer (`robot_cmd`) répond un refus explicite qui dit pourquoi et par où passer en attendant (`delta run --fake`) — un bouton mort coûte plus cher qu'un refus argumenté.
 
 ---
 
@@ -203,7 +215,7 @@ Ordre de mise en service, en reprenant les tâches 9.x :
 | `simulation/delta_robot_simulation.py` | ✅ **archivé le 2026-08-09** dans `simulation/_archive/`. Ne pas supprimer : `tests/test_kinematics.py` recopie son IK verbatim comme référence de non-régression. |
 | `simulation/delta_simulation_interactive.py` | ✅ idem — sa FK par trilatération est devenue l'implémentation principale. |
 | `simulation/README.md` | ✅ **créé le 2026-08-09** : dit lequel des trois fichiers fait encore autorité, et lequel est figé. |
-| `simulation/delta_robot_interactive.html` | **archivé** après l'étape 5. Le port JS de l'IK est repris dans `viewer/src/kinematics-preview.js`. |
+| `simulation/delta_robot_interactive.html` | ✅ **archivé le 2026-08-12**, l'étape 5 étant faite. Le port JS de l'IK est repris dans `viewer/src/kinematics-preview.js`, sous surveillance de `tools/check_js_parity.py`. |
 | `simulation/*.png`, `*.gif` | **supprimés le 2026-08-09** (4,8 Mo) avant la première mise sous git, et exclus par `.gitignore`. Les notes 1.4, 1.5 et 1.6 qui les référençaient ont été mises à jour. Régénérables en relançant `delta_robot_simulation.py` — qui exige `scipy`, retiré des dépendances. |
 | `firmware/` | **inchangé**. Le banc 1 axe reste utile (Q2, validation du protocole). |
 | `documentations/notes/` | **inchangé**. |
@@ -221,10 +233,13 @@ Ordre de mise en service, en reprenant les tâches 9.x :
 | 2 | cinématique testée ✅ | 1 | — |
 | 3 | trajectoires avec vitesses ✅ | 2, **Q2** | **1.7** ✅ |
 | 4 | pilotage testé sans matériel ✅ | 3 | **8.1, 8.2, 8.3** ✅ |
-| 5 | viewer utilisable | 3 | — |
-| 6 | drag 3D + CAO | 5, **Q7** | — |
+| 5 | viewer utilisable ✅ | 3 | — |
+| 6 | drag 3D + CAO | 5, **Q7**, **phase 4** | — |
 | 7 | robot réel | 4, **phase 7** | **8.4, 9.x** |
 
-**Le chemin critique 1 → 2 → 3 → 4 est parcouru.** Aucune de ces quatre étapes ne demandait de matériel, de CAO, ni de firmware, et les quatre sont faites : les tâches **1.7, 1.8, 8.1, 8.2 et 8.3** sont closes. La suite se partage en deux branches indépendantes — l'étape 5 (viewer), qui ne dépend que de l'étape 3, et l'étape 7 (robot réel), bloquée par le firmware 3 axes de la phase 7.
+**Les étapes 1 à 5 sont parcourues.** Aucune ne demandait de matériel, de CAO ni de firmware, et toutes sont faites : les tâches **1.7, 1.8, 8.1, 8.2 et 8.3** sont closes. **Tout ce qui pouvait être écrit sans le reste du projet l'est désormais** — la suite du logiciel dépend de quelque chose d'extérieur à lui :
+
+- l'**étape 6** (drag 3D + CAO) attend un modèle GLTF, donc la phase 4. Sa moitié « drag 3D », elle, ne dépend de rien et peut être faite à tout moment ;
+- l'**étape 7** (robot réel) attend le firmware 3 axes, donc la phase 7.
 
 **Q2 (accélération) est désormais tranchée** (9 000 °/s², note [3.11](../notes/3.11-acceleration-max-sous-charge.md)) — l'étape 3, menée avec la valeur d'attente, est confirmée sans recalcul (la mesure reste largement au-dessus du seuil de refus de ~830 °/s² identifié à l'implémentation).

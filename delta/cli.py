@@ -7,6 +7,7 @@ ressemblent :
     delta check  configs/delta_v1.yaml
     delta torque configs/delta_v1.yaml [--payload 0.3]
     delta plan   configs/delta_v1.yaml [--waypoints "x,y,z ; x,y,z ; ..."]
+    delta sim    configs/delta_v1.yaml [--port 8000] [--no-browser]
     delta home   configs/delta_v1.yaml (--port COM5 | --fake) [--axis 1]
     delta jog    configs/delta_v1.yaml (--port COM5 | --fake) --axis 1 --steps 200
     delta run    configs/delta_v1.yaml (--port COM5 | --fake) [--speed 0.1] [--approach]
@@ -504,6 +505,50 @@ def cmd_run(args: argparse.Namespace) -> int:
         client.close()
 
 
+def cmd_sim(args: argparse.Namespace) -> int:
+    """Ouvre le viewer 3D dans le navigateur (etape 5 de la doc 08)."""
+    try:
+        cfg, der = load_config(args.config)
+    except ConfigError as exc:
+        print(f"\nCONFIGURATION INVALIDE\n{exc}\n", file=sys.stderr)
+        return 1
+
+    if cfg.kind != "delta":
+        print("le viewer ne sait afficher qu'un delta", file=sys.stderr)
+        return 1
+
+    try:
+        from .server.app import VENDOR_HINT, serve, vendor_missing
+    except ImportError:
+        print("\nfastapi/uvicorn manquants. Installe l'extra du viewer :"
+              "\n    pip install -e .[viewer]\n", file=sys.stderr)
+        return 1
+
+    if vendor_missing():
+        print(f"\n{VENDOR_HINT}\n", file=sys.stderr)
+        return 1
+
+    url = f"http://{args.host}:{args.port}"
+    print(f"\nViewer - {cfg.name} (revision {cfg.revision})")
+    print(f"  {url}   (Ctrl-C pour arreter)\n")
+
+    if not args.no_browser:
+        # Apres le demarrage du serveur, pas avant : sinon le navigateur
+        # arrive sur une porte fermee. Un fil qui attend une seconde
+        # suffit, et evite de compliquer le demarrage d'uvicorn.
+        import threading
+        import webbrowser
+
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+
+    try:
+        serve(cfg, der, host=args.host, port=args.port)
+    except KeyboardInterrupt:
+        pass
+    print("\nviewer arrete\n")
+    return 0
+
+
 def _roundtrip_error(kin, points) -> float:
     """Ecart max entre p et FK(IK(p)) sur un ensemble de points."""
     thetas = kin.inverse(points)
@@ -579,6 +624,16 @@ def main(argv: list[str] | None = None) -> int:
                             "(plutot que refuser, ou bouger un axe a la fois avec jog)")
     p_run.add_argument("--quiet", action="store_true", help="pas de barre de progression")
     p_run.set_defaults(func=cmd_run)
+
+    p_sim = sub.add_parser("sim", help="ouvre le viewer 3D dans le navigateur")
+    p_sim.add_argument("config", help="chemin du fichier YAML")
+    p_sim.add_argument("--port", type=int, default=8000, metavar="N",
+                       help="port HTTP (defaut 8000)")
+    p_sim.add_argument("--host", default="127.0.0.1",
+                       help="interface d'ecoute (defaut 127.0.0.1, donc locale)")
+    p_sim.add_argument("--no-browser", action="store_true",
+                       help="ne pas ouvrir le navigateur automatiquement")
+    p_sim.set_defaults(func=cmd_sim)
 
     args = parser.parse_args(argv)
     return args.func(args)

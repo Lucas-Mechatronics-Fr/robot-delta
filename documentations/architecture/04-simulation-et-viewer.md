@@ -4,6 +4,12 @@ Retour au [README](README.md).
 
 C'est le deuxième point de la demande : poser des points de passage, prévisualiser la trajectoire avec les bonnes vitesses, et intégrer un modèle 3D pour l'esthétique.
 
+> **✅ Implémenté le 2026-08-12** (étape 5 du [plan de migration](08-plan-de-migration.md)) : `delta/server/` + `viewer/`, lancés par `delta sim configs/delta_v1.yaml`. Saisie numérique des points, validation à la frappe par le port JS de l'IK, lecture à l'horloge murale, tube coloré par la vitesse, graphes d'angles et de vitesses, réglages en direct. 34 tests (24 côté serveur, 10 sous node).
+>
+> **Pas encore fait, et c'est voulu :** le placement à la souris (`TransformControls`) et le chargement GLTF sont l'**étape 6** ; le pilotage du robot depuis le viewer (`robot_cmd`) est l'**étape 7**, bloquée par le firmware 3 axes. Les trois sont câblés en refus explicite plutôt qu'en boutons morts.
+>
+> Les écarts entre ce document et ce qui a été écrit sont listés à la fin, dans « [Ce que l'implémentation a changé](#ce-que-limplémentation-a-changé) ».
+
 ---
 
 ## Pourquoi abandonner le rendu maison
@@ -46,9 +52,13 @@ Three.js est **déposé en local** dans `viewer/vendor/three/`, pas chargé depu
 Le serveur sert les fichiers statiques **et** tient une WebSocket. Une seule commande pour tout lancer :
 
 ```bash
-delta sim --config configs/delta_v1.yaml
-# → http://localhost:8000  s'ouvre tout seul
+pip install -e .[viewer]        # fastapi, uvicorn, websockets
+python tools/fetch_three.py     # dépose Three.js dans viewer/vendor/ (une fois)
+delta sim configs/delta_v1.yaml
+# → http://127.0.0.1:8000  s'ouvre tout seul
 ```
+
+*(le chemin de configuration est positionnel, comme pour `check`, `plan` et `run` — pas `--config` comme esquissé ici à l'origine.)*
 
 ### Le vocabulaire échangé (`server/messages.py`)
 
@@ -61,7 +71,8 @@ Du serveur vers le viewer :
 | `assets` | la liste des modèles 3D et leurs ancrages | à la connexion |
 | `trajectory` | l'objet `Trajectory` échantillonné + la courbe σ_max(s) | après chaque replanification |
 | `plan_error` | message d'erreur lisible + l'indice du point fautif | quand la planification échoue |
-| `robot_state` | état, position, occupation du buffer | 10 Hz, quand un robot est connecté |
+| `notice` | 🔧 message court (`info` / `warn` / `error`) à afficher tel quel | réglage accepté ou refusé, commande non câblée |
+| `robot_state` | état, position, occupation du buffer | 10 Hz, quand un robot est connecté — **étape 7, pas implémenté** |
 
 Du viewer vers le serveur :
 
@@ -70,9 +81,11 @@ Du viewer vers le serveur :
 | `set_waypoints` | la liste des points, avec leurs options (arrêt franc, tolérance de coin) |
 | `set_param` | un paramètre modifié en direct (utile pour tâtonner sur la géométrie) |
 | `request_plan` | « replanifie » |
-| `robot_cmd` | `connect` / `home` / `run` / `hold` / `abort` |
+| `robot_cmd` | `connect` / `home` / `run` / `hold` / `abort` — **répond un `notice` de refus** tant que l'étape 7 n'est pas faite |
 
 **Règle :** le viewer n'envoie jamais de trajectoire, seulement des intentions. C'est Python qui planifie, toujours.
+
+🔧 **`set_param` passe par une liste blanche** (`EDITABLE_PARAMS` dans `server/messages.py`) et **repasse par la validation pydantic complète** : régler `forearm` sous `upper_arm` à la souris est refusé exactement comme dans le YAML. Sans ce détour, le viewer serait une seconde porte d'entrée de la configuration, moins sévère que la première. Les modifications sont **volatiles** — le fichier YAML n'est jamais réécrit, et le panneau le dit.
 
 ---
 
@@ -91,10 +104,12 @@ Un panneau latéral avec une ligne par point : X, Y, Z en millimètres, plus que
   │  4   60,0    60,0  -260,0   ● arrêt          │
   │  [+ ajouter]  [importer JSON]  [exporter]    │
   │                                              │
-  │  Durée du cycle : 2,52 s   ·   cadence 23/min│
-  │  Bride : axe A2 à s = 133 mm (bras tendu)    │
+  │  Durée du cycle : 1,019 s  ·  cadence 59/min │
+  │  Bride : plafond cartésien, 96,9 % du trajet │
   └──────────────────────────────────────────────┘
 ```
+
+*(chiffres réels du cycle de référence sur la géométrie figée — voir [08](08-plan-de-migration.md#étape-3--la-planification-cest-la-tâche-17--️-faite-le-2026-08-09).)*
 
 Chaque champ est validé à la frappe : le point devient rouge s'il sort de l'espace autorisé, avec la raison (« A1 demanderait -24,7°, butée à -20° »).
 
@@ -227,6 +242,42 @@ parts:
 Une tessellation naïve d'un assemblage CAO produit facilement plusieurs millions de triangles — dont l'essentiel dans des filetages, des chanfreins et de la visserie invisibles à l'écran. Une pièce dépassant ~100 000 triangles fera ramer le viewer sans rien apporter visuellement.
 
 Le script de conversion expose donc `--tolerance` (finesse de tessellation) et `--max-triangles`. Et le conseil qui économise le plus : **exclure la visserie de l'export**. Elle représente souvent la moitié des triangles pour zéro valeur visuelle.
+
+---
+
+## Ce que l'implémentation a changé
+
+Six écarts avec ce qui est décrit plus haut. Aucun n'était prévu ; tous se sont imposés en écrivant.
+
+**1. Les graphes ne défilent pas, ils affichent le cycle entier avec une tête de lecture.**
+Un défilement ne montre jamais qu'une fenêtre glissante. Or la question qu'on se pose devant ces courbes — « à quel moment un axe s'approche-t-il de sa butée ? » — se lit sur la **forme complète**. Sur un cycle d'une seconde, le défilement n'apportait rien et coûtait la vue d'ensemble.
+
+**2. L'enveloppe atteignable est affichée, pas seulement le cylindre déclaré.**
+Non prévu ici, et c'est pourtant l'ajout le plus utile : l'enveloppe d'un delta n'est pas un cylindre — les trois bras à 120° lui donnent trois lobes — et `workspace.radius` est la plus grosse boîte conservatrice qu'on y a inscrite. Voir les deux ensemble, c'est voir **ce qu'on s'interdit**. Calculée par `kinematics/workspace.py::reach_envelope()`, une dichotomie sur le rayon azimut par azimut.
+
+**3. La rotation de −90° autour de X n'est pas appliquée à la scène.**
+Le document la prescrit « une seule fois à la racine de la scène ». En pratique, redresser la **caméra** (`camera.up = +Z`) fait mieux : tout le code du viewer parle alors les mêmes coordonnées que Python — mm, Z vers le haut — et il n'y a aucune conversion à oublier. La rotation reste à faire, mais à sa vraie place : sur la racine des modèles GLTF importés (convention glTF = Y en haut, mètres), à l'étape 6.
+
+**4. Le tube coloré est construit à la main, pas avec `TubeGeometry`.**
+`TubeGeometry` reparamètre la courbe par longueur d'arc : on ne sait plus quel anneau correspond à quel échantillon, donc à quelle vitesse. Un anneau = un échantillon, et la couleur redevient exacte. Le matériau est délibérément **non éclairé** : la couleur doit se lire comme une vitesse, pas comme une orientation par rapport à la lampe.
+
+**5. Une dépendance de plus : `websockets`.**
+Sans elle, uvicorn sert les fichiers mais refuse la négociation WebSocket — et le viewer reste muet **sans dire pourquoi**. Ajoutée à l'extra `viewer` de `pyproject.toml`.
+
+**6. Un aiguillage `viewer/node_modules/three/` de trois fichiers.**
+Le navigateur résout `three` par l'importmap de `index.html` ; node, lui, ne connaît que `node_modules`. Ces trois fichiers de redirection (aucune ligne de code) permettent de faire tourner sous node les tests de géométrie de la scène — sans eux, rien de ce qui touche à Three.js ne serait vérifiable ailleurs que dans un navigateur, à l'œil.
+
+### Ce que ces tests couvrent, et ce qu'ils ne couvrent pas
+
+| Vérifié automatiquement | Comment |
+|---|---|
+| la durée rejouée est celle du planificateur | `tests/test_server.py` + `viewer/test/playback.test.mjs` |
+| le port JS de l'IK ne diverge pas de Python | `tools/check_js_parity.py` — 859 points, écart max 2,1·10⁻¹³ ° |
+| les bras sont dessinés là où la cinématique les place | `viewer/test/scene.test.mjs` |
+| l'enveloppe envoyée contient bien le cylindre déclaré | `tests/test_server.py` |
+| un point hors domaine désigne **le** point fautif | `tests/test_server.py` |
+
+**Non couvert, et non couvrable ainsi : le rendu.** Qu'une image soit belle, lisible, correctement éclairée, cadrée — ça se juge à l'œil, dans un navigateur. Les tests ci-dessus garantissent que ce qui est dessiné est *juste*, pas qu'il est *beau*.
 
 ---
 

@@ -144,6 +144,67 @@ def cylinder_samples(kin: DeltaKinematics, n_radial: int = 9, n_theta: int = 24,
     return np.asarray(pts, dtype=float)
 
 
+def reach_envelope(
+    kin: DeltaKinematics,
+    n_z: int = 13,
+    n_theta: int = 36,
+    use_margin: bool = True,
+    z_range: tuple[float, float] | None = None,
+    iterations: int = 30,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Bord de l'espace atteignable, en coordonnees cylindriques.
+
+    retour : (z, radius) avec z de forme (n_z,) et radius (n_z, n_theta),
+             NaN sur les hauteurs ou meme l'axe central est hors d'atteinte.
+
+    Pour chaque hauteur et chaque azimut, on cherche par dichotomie le
+    plus grand rayon encore atteignable. L'enveloppe d'un delta n'est PAS
+    un cylindre et n'est meme pas de revolution -- les trois bras a 120
+    deg lui donnent trois lobes. C'est exactement ce que le viewer doit
+    montrer : le cylindre declare dans la configuration est une boite
+    conservatrice inscrite dedans, et voir l'ecart entre les deux dit
+    d'un coup d'oeil ce qu'on s'interdit.
+
+    Le calcul est purement geometrique (cinematique + butees) : il ne
+    depend d'aucun reglage de vitesse.
+    """
+    ws = kin.cfg.workspace
+    if z_range is None:
+        if ws is None:
+            raise ValueError("sans bloc 'workspace', il faut fournir z_range")
+        span = ws.z_max - ws.z_min
+        z_range = (ws.z_min - 0.5 * span, ws.z_max + 0.5 * span)
+
+    z = np.linspace(z_range[0], z_range[1], n_z)
+    theta = np.linspace(0.0, 2.0 * np.pi, n_theta, endpoint=False)
+    cos_t, sin_t = np.cos(theta), np.sin(theta)
+
+    # Toutes les (hauteur, azimut) sont traitees en une seule dichotomie
+    # vectorisee : n_z * n_theta rayons cherches en parallele.
+    zz = np.repeat(z, n_theta)  # (K,)
+    ct = np.tile(cos_t, n_z)
+    st = np.tile(sin_t, n_z)
+
+    def reachable_at(r: np.ndarray) -> np.ndarray:
+        pts = np.stack([r * ct, r * st, zz], axis=1)
+        return np.asarray(is_reachable(kin, pts, use_margin=use_margin))
+
+    # Le centre sert de borne basse : s'il n'est pas atteignable a cette
+    # hauteur, aucun rayon ne l'est et la ligne entiere est vide.
+    centre_ok = reachable_at(np.zeros_like(zz))
+
+    lo = np.zeros_like(zz)
+    hi = np.full_like(zz, float(kin.L1 + kin.L2))
+    for _ in range(iterations):
+        mid = 0.5 * (lo + hi)
+        ok = reachable_at(mid)
+        lo = np.where(ok, mid, lo)
+        hi = np.where(ok, hi, mid)
+
+    radius = np.where(centre_ok, lo, np.nan).reshape(n_z, n_theta)
+    return z, radius
+
+
 def validate_workspace(kin: DeltaKinematics, max_reported: int = 3) -> list[ReachReport]:
     """Verifie que TOUT l'espace de travail declare est atteignable.
 

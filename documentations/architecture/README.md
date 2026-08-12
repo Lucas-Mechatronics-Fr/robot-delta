@@ -1,7 +1,9 @@
 # Architecture logicielle — Robot Delta
 
-**Version :** 0.1 — **validée**, mise à jour le 2026-08-09
-**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont **toutes tranchées** (dernière : Q2, accélération articulaire, 2026-08-10). **Les étapes 1 à 4 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/` et `delta/robot/` au complet : 174 tests, tâches 1.7, 1.8, 8.1, 8.2 et 8.3 closes. Restent `server`, `viewer`, et les sous-commandes `run`/`home`/`jog` de la CLI.
+**Version :** 0.1 — **validée**, mise à jour le 2026-08-12
+**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont **toutes tranchées** (dernière : Q2, accélération articulaire, 2026-08-10). **Les étapes 1 à 5 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/`, `delta/robot/`, `delta/server/` et `viewer/` : **226 tests**, tâches 1.7, 1.8, 8.1, 8.2 et 8.3 closes, CLI complète (`check`, `torque`, `plan`, `sim`, `home`, `jog`, `run`).
+
+**Tout ce qui pouvait être écrit sans le reste du projet l'est.** Ce qui reste côté logiciel dépend d'autre chose : l'étape 6 (CAO dans le viewer) attend un modèle GLTF — phase 4 ; l'étape 7 (robot réel, tâche 8.4) attend le firmware 3 axes — phase 7. Seule exception, faisable à tout moment : le placement des points **à la souris**, moitié de l'étape 6 qui ne dépend de rien.
 
 **Le point dur du streaming est levé (2026-08-09) :** l'occupation minimale du buffer mesurée sur ce PC est de **94 %** en usage normal (`tools/bench_stream.py`), et `transport.py` a été validé contre du matériel réel — 100 000 octets à 23 271 o/s, zéro erreur. Détail dans [06](06-limites-materielles.md#-réserve-du-buffer--160-ms-face-à-windows--mesuré).
 
@@ -164,6 +166,8 @@ Les onze questions de [07](07-questions-ouvertes.md) ont été traitées. **Les 
 
 **Q2 tranchée (2026-08-10) :** accélération articulaire max mesurée au banc 1 axe (balayage `B`, note [3.11](../notes/3.11-acceleration-max-sous-charge.md)) — **9 000 °/s²**, retenue sous le pire cas observé sur une dispersion de mesures (300 g/110 mm). Le planificateur n'en consomme que 17 %, la cadence de référence (1,019 s) est confirmée. Réserve : une seule charge testée, pas encore la remesure sur robot monté (tâche 9.x). Détail dans [07](07-questions-ouvertes.md#-q2--quelle-accélération-articulaire-maximale-).
 
-Le chemin critique de [08](08-plan-de-migration.md) — étapes 1 à 4, config → cinématique → planification → protocole — ne demandait ni matériel, ni CAO, ni firmware, et clôt plusieurs tâches du suivi de projet.
+Le chemin critique de [08](08-plan-de-migration.md) — étapes 1 à 5, config → cinématique → planification → protocole → viewer — ne demandait ni matériel, ni CAO, ni firmware, et clôt plusieurs tâches du suivi de projet.
+
+**Ce que le viewer a appris, le 2026-08-12 :** relever `cartesian_speed_max` de 500 à 800 mm/s ne fait gagner que **4 %** de temps de cycle (1,019 s → 0,979 s). Le plafond cartésien bride bien 97 % du trajet, mais dès qu'on le relâche, la courbure des coins et les moteurs reprennent la main. Le levier par simple réglage existe ; il est **beaucoup plus petit** qu'on ne le lisait jusqu'ici.
 
 Deux questions ont par ailleurs fait apparaître du travail qui n'était pas au programme : un **test de charge pignon/courroie** pour valider le couple transmissible (noté en Q2), et une **mesure du courant total des trois moteurs** — l'écart entre l'estimation initiale (4-6 A) et la mesure au banc (~0,2-0,3 A sur un moteur) doit être levé avant de dimensionner quoi que ce soit, d'autant que l'alimentation disponible plafonne à 5 A (noté en Q6).

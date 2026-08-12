@@ -34,6 +34,14 @@ figures/
 # Viewer — dependance deposee, pas du code source du projet
 viewer/vendor/
 
+# ... en revanche viewer/node_modules/three/ EST versionne : ce sont 3
+# fichiers de redirection vers vendor/, qui donnent a node la meme
+# resolution que l'importmap donne au navigateur. Sans eux, les tests de
+# geometrie de la scene ne tournent pas. Tout autre paquet npm, lui,
+# reste hors du depot.
+viewer/node_modules/*
+!viewer/node_modules/three/
+
 # Modeles 3D exportes depuis Onshape (regenerables, potentiellement lourds)
 # Decommenter si assets/ devient trop volumineux pour git
 # assets/**/*.glb

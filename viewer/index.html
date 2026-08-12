@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta — viewer</title>
+
+<!--
+  Three.js est resolu vers viewer/vendor/three/, jamais vers un CDN :
+  le viewer doit fonctionner dans un atelier sans internet (doc 04).
+  Si ces chemins renvoient 404, c'est que `python tools/fetch_three.py`
+  n'a pas ete lance.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three/three.module.js",
+    "three/addons/controls/OrbitControls.js": "/vendor/three/OrbitControls.js"
+  }
+}
+</script>
+
+<style>
+  :root {
+    --bg: #14171c;
+    --panel: #1b1f26;
+    --line: #2b313b;
+    --text: #dfe4ec;
+    --dim: #8c95a4;
+    --accent: #4fa3ff;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --a1: #ff6b6b;
+    --a2: #4ade80;
+    --a3: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+    display: grid; grid-template-rows: 1fr auto; overflow: hidden;
+  }
+
+  #top { display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+  #stage { position: relative; min-width: 0; }
+  #view { display: block; width: 100%; height: 100%; }
+
+  #hud {
+    position: absolute; left: 12px; top: 12px; pointer-events: none;
+    font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000;
+  }
+  #hud .big { font-size: 26px; font-weight: 600; }
+  #hud .sub { color: var(--dim); }
+
+  #legend {
+    position: absolute; left: 12px; bottom: 12px; pointer-events: none;
+    color: var(--dim); font-size: 11px;
+  }
+  #legend .ramp {
+    width: 160px; height: 8px; border-radius: 4px; margin-bottom: 3px;
+    background: linear-gradient(90deg, #2b6cff, #21d0d0, #46d160, #f5d020, #ff4d3d);
+  }
+
+  #panel {
+    background: var(--panel); border-left: 1px solid var(--line);
+    overflow-y: auto; padding: 14px 14px 30px;
+  }
+  #panel h1 { font-size: 15px; margin: 0 0 2px; }
+  #panel h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .09em;
+    color: var(--dim); margin: 20px 0 8px; font-weight: 600;
+  }
+  .rev { color: var(--dim); font-size: 11px; margin-bottom: 4px; }
+
+  table.wp { width: 100%; border-collapse: collapse; }
+  table.wp th {
+    font-size: 10px; text-transform: uppercase; color: var(--dim);
+    font-weight: 600; text-align: left; padding: 0 2px 4px;
+  }
+  table.wp td { padding: 1px 2px; }
+  table.wp input[type=number] {
+    width: 100%; background: #12151a; color: var(--text);
+    border: 1px solid var(--line); border-radius: 3px;
+    padding: 3px 4px; font: inherit; font-variant-numeric: tabular-nums;
+  }
+  table.wp tr.bad input[type=number] { border-color: var(--bad); color: #ffc7c7; }
+  table.wp tr.sel input[type=number] { border-color: var(--accent); }
+  td.idx { color: var(--dim); width: 16px; text-align: right; }
+  td.del button {
+    background: none; border: 0; color: var(--dim); cursor: pointer;
+    font-size: 15px; line-height: 1; padding: 0 2px;
+  }
+  td.del button:hover { color: var(--bad); }
+
+  .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  button.act {
+    background: #232a34; color: var(--text); border: 1px solid var(--line);
+    border-radius: 4px; padding: 5px 9px; cursor: pointer; font: inherit;
+  }
+  button.act:hover { border-color: var(--accent); }
+  button.act.primary { background: var(--accent); border-color: var(--accent); color: #06101c; font-weight: 600; }
+
+  .kv { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+  .kv .k { color: var(--dim); }
+  .kv .v { font-variant-numeric: tabular-nums; }
+  .bar { height: 4px; background: #12151a; border-radius: 2px; overflow: hidden; margin: 2px 0 6px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+
+  #msg { margin-top: 10px; padding: 8px 10px; border-radius: 4px; display: none; white-space: pre-wrap; }
+  #msg.err { display: block; background: #3a1d1d; border: 1px solid #7f2d2d; color: #ffc9c9; }
+  #msg.warn { display: block; background: #3a301a; border: 1px solid #7a5f22; color: #ffe2a8; }
+  #msg.info { display: block; background: #1c2b3a; border: 1px solid #2c5480; color: #cfe4ff; }
+
+  #params label { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin: 3px 0; }
+  #params input {
+    width: 96px; background: #12151a; color: var(--text); border: 1px solid var(--line);
+    border-radius: 3px; padding: 3px 4px; font: inherit; text-align: right;
+  }
+  #params .name { color: var(--dim); }
+
+  #bottom {
+    border-top: 1px solid var(--line); background: var(--panel);
+    display: grid; grid-template-columns: 1fr 1fr; gap: 1px; height: 190px;
+  }
+  .chart { position: relative; background: var(--panel); }
+  .chart canvas { display: block; width: 100%; height: 100%; }
+  .chart .title {
+    position: absolute; left: 10px; top: 6px; font-size: 11px; color: var(--dim);
+    text-transform: uppercase; letter-spacing: .08em; pointer-events: none;
+  }
+  .chart .keys { position: absolute; right: 10px; top: 5px; font-size: 11px; }
+  .chart .keys i { font-style: normal; margin-left: 8px; }
+
+  #transport {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 10px;
+    padding: 6px 12px; border-top: 1px solid var(--line);
+  }
+  #transport input[type=range] { flex: 1; }
+  #transport .t { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 96px; }
+  #speedLabel { min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+  #link { margin-left: auto; color: var(--dim); font-size: 11px; }
+  #link.up::before { content: "● "; color: var(--ok); }
+  #link.down::before { content: "● "; color: var(--bad); }
+</style>
+</head>
+
+<body>
+<div id="top">
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="hud">
+      <div class="big" id="hudTime">—</div>
+      <div class="sub" id="hudPose">—</div>
+      <div class="sub" id="hudBind">—</div>
+    </div>
+    <div id="legend">
+      <div class="ramp"></div>
+      <span id="legendText">vitesse le long du chemin</span>
+    </div>
+  </div>
+
+  <aside id="panel">
+    <h1 id="robotName">…</h1>
+    <div class="rev" id="robotRev"></div>
+
+    <h2>Points de passage</h2>
+    <table class="wp">
+      <thead>
+        <tr><th></th><th>X</th><th>Y</th><th>Z</th><th title="arret franc au lieu d'un arrondi">arrêt</th><th></th></tr>
+      </thead>
+      <tbody id="wpBody"></tbody>
+    </table>
+    <div class="row">
+      <button class="act" id="addWp">+ ajouter</button>
+      <button class="act" id="exportWp">exporter</button>
+      <button class="act" id="importWp">importer</button>
+      <input type="file" id="importFile" accept="application/json" hidden>
+    </div>
+
+    <div id="msg"></div>
+
+    <h2>Résultat</h2>
+    <div id="readout"></div>
+
+    <h2>Réglages en direct</h2>
+    <div id="params"></div>
+  </aside>
+</div>
+
+<div id="bottom">
+  <div class="chart">
+    <canvas id="chartAngles"></canvas>
+    <div class="title">angles moteur (°)</div>
+    <div class="keys" id="keysAngles"></div>
+  </div>
+  <div class="chart">
+    <canvas id="chartSpeeds"></canvas>
+    <div class="title">vitesse articulaire (°/s)</div>
+    <div class="keys" id="keysSpeeds"></div>
+  </div>
+  <div id="transport">
+    <button class="act primary" id="playBtn">▶ lecture</button>
+    <span class="t" id="clock">0,000 / 0,000 s</span>
+    <input type="range" id="scrub" min="0" max="1000" value="0">
+    <label class="t">×<input type="range" id="speedScale" min="0.1" max="2" step="0.1" value="1" style="width:110px"></label>
+    <span id="speedLabel">1,0×</span>
+    <span id="link" class="down">hors ligne</span>
+  </div>
+</div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

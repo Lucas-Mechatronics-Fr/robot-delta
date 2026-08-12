@@ -46,26 +46,31 @@ Robot Delta/
 │  │  └─ fake.py          ✅      robot simulé, pour tester sans matériel
 │  │
 │  ├─ server/                    ← « parler au navigateur »
-│  │  ├─ __init__.py
-│  │  ├─ app.py                  serveur HTTP + WebSocket
-│  │  └─ messages.py             format des messages PC ↔ viewer
+│  │  ├─ __init__.py      ✅
+│  │  ├─ app.py           ✅      serveur HTTP + WebSocket — un tuyau, rien d'autre
+│  │  └─ messages.py      ✅      le vocabulaire PC ↔ viewer, ET toute la logique
 │  │
-│  └─ cli.py                     ligne de commande (point d'entrée unique)
+│  └─ cli.py              ✅      ligne de commande (point d'entrée unique)
 │
 ├─ viewer/                       ← LE FRONT 3D (navigateur)
-│  ├─ index.html
-│  ├─ style.css
+│  ├─ index.html          ✅      mise en page + CSS (pas de style.css séparé)
+│  ├─ package.json        ✅      « type: module » — pour node, pas pour le navigateur
 │  ├─ src/
-│  │  ├─ main.js                 assemble tout, boucle de rendu
-│  │  ├─ bridge.js               WebSocket vers Python
-│  │  ├─ scene.js                caméra, lumières, grille, contrôles
-│  │  ├─ robot-model.js          construit et anime le robot (procédural ou GLTF)
-│  │  ├─ waypoints.js            création / sélection / drag des points
-│  │  ├─ playback.js             lecture de la trajectoire à l'horloge réelle
-│  │  ├─ kinematics-preview.js   IK en JS, POUR L'AFFICHAGE UNIQUEMENT
-│  │  └─ ui/                     panneaux (paramètres, liste de points, télémétrie)
+│  │  ├─ main.js          ✅      assemble tout, boucle de rendu
+│  │  ├─ ws.js            ✅      WebSocket vers Python (+ reconnexion)
+│  │  ├─ scene.js         ✅      caméra, lumières, grille, contrôles
+│  │  ├─ robot-model.js   ✅      construit et anime le robot (procédural)
+│  │  ├─ workspace-view.js ✅     cylindre déclaré + enveloppe atteignable
+│  │  ├─ path-tube.js     ✅      le chemin, coloré par la vitesse
+│  │  ├─ waypoints.js     ✅      tableau de saisie + repères 3D
+│  │  ├─ playback.js      ✅      lecture de la trajectoire à l'horloge réelle
+│  │  ├─ charts.js        ✅      graphes d'angles et de vitesses (canvas 2D)
+│  │  ├─ readout.js       ✅      panneau « résultat » + réglages en direct
+│  │  └─ kinematics-preview.js ✅ IK en JS, POUR L'AFFICHAGE UNIQUEMENT
+│  ├─ test/               ✅      tests exécutés par node (playback, géométrie)
+│  ├─ node_modules/three/ ✅      3 fichiers de redirection vers vendor/, pour node
 │  └─ vendor/
-│     └─ three/                  Three.js déposé en local (pas de CDN)
+│     └─ three/                  Three.js déposé en local (pas de CDN, hors git)
 │
 ├─ configs/                      ← LES ROBOTS
 │  ├─ delta_v1.yaml              le robot cible
@@ -83,7 +88,8 @@ Robot Delta/
 ├─ tools/                        ← SCRIPTS UTILITAIRES (hors app)
 │  ├─ plot_timing.py     ✅       diagnostic du planificateur (σ_max, vitesses, chemin)
 │  ├─ convert_cad.py             STEP → GLTF — inutile pour ce projet (Q7)
-│  ├─ check_js_parity.py         compare l'IK JS et l'IK Python
+│  ├─ check_js_parity.py ✅       compare l'IK JS et l'IK Python
+│  ├─ fetch_three.py     ✅       dépose Three.js dans viewer/vendor/
 │  ├─ plot_workspace.py          figures matplotlib pour la doc
 │  └─ bench_stream.py    ✅       mesure la robustesse du streaming série
 │
@@ -95,7 +101,10 @@ Robot Delta/
 │  ├─ test_stepgen.py    ✅       pas de dérive, fusion, bornes de trame
 │  ├─ test_protocol.py   ✅       CRC, resynchronisation, charges utiles
 │  ├─ test_fake.py       ✅       machine d'état, contrôle de flux, pannes
-│  └─ test_client_with_fake.py ✅ contrôle de flux, pannes injectées
+│  ├─ test_client_with_fake.py ✅ contrôle de flux, pannes injectées
+│  ├─ test_cli.py        ✅       home / jog / run, bout-en-bout contre fake.py
+│  ├─ test_server.py     ✅       session, messages, WebSocket
+│  └─ test_viewer_js.py  ✅       lance node : parité IK, géométrie de la scène
 │
 ├─ firmware/                     ← firmware Arduino + ses outils hôte
 │  ├─ README.md                  quel croquis sert à quoi
@@ -111,8 +120,9 @@ Robot Delta/
 │  └─ refs/                      datasheets, brochages, docs constructeur
 ├─ project-tracker/              suivi des phases
 ├─ simulation/                   ← LEGACY, voir son README.md
-│  ├─ _archive/                  code d'origine, figé (référence de test)
-│  └─ delta_robot_interactive.html   encore utile jusqu'à l'étape 5
+│  └─ _archive/                  code d'origine, figé (référence de test)
+│                                  y compris la page interactive, archivée
+│                                  le 2026-08-12 avec l'étape 5
 │
 ├─ pyproject.toml                dépendances + `pip install -e .`
 └─ README.md
@@ -167,8 +177,10 @@ C'est le module le plus dense. Il est expliqué en détail dans [03](03-cinemati
 
 | Fichier | Une phrase |
 |---|---|
-| `app.py` | Sert les fichiers du viewer et tient une connexion WebSocket ouverte avec lui. |
-| `messages.py` | Le vocabulaire échangé avec le viewer, dans les deux sens. Le pendant de `protocol.py`, mais côté navigateur. |
+| `app.py` | Sert les fichiers du viewer et tient une connexion WebSocket ouverte avec lui. **Ne calcule rien.** |
+| `messages.py` | Le vocabulaire échangé avec le viewer, dans les deux sens, **et toute la logique de session**. Le pendant de `protocol.py`, mais côté navigateur. |
+
+> **Même partage que `protocol` / `transport`, pour la même raison.** `messages.py` se teste en lui passant un dictionnaire et en regardant ce qui sort — sans navigateur, sans socket, sans boucle asynchrone. Ce qui reste dans `app.py` est du routage : les seuls défauts qu'il peut introduire sont des défauts de transport.
 
 ### `viewer/` — l'écran
 
@@ -211,15 +223,16 @@ Volontairement minimal :
 | `pydantic` | validation du YAML avec messages d'erreur lisibles | oui — c'est ce qui rend la config sûre |
 | `pyyaml` | lecture du YAML | oui |
 | `pyserial` | port série | oui |
-| `fastapi` + `uvicorn` | serveur HTTP + WebSocket | oui, pour le viewer |
+| `fastapi` + `uvicorn` + `websockets` | serveur HTTP + WebSocket | oui, pour le viewer (`pip install -e .[viewer]`) — **`websockets` comprise** : sans elle, uvicorn sert les fichiers mais refuse la négociation WebSocket, en silence |
 | `matplotlib` | figures de documentation | non — seulement `tools/` |
-| `pytest` | tests | développement |
+| `pytest` + `httpx` | tests (`httpx` est requis par `fastapi.testclient`) | développement |
+| *Node.js* (hors Python) | vérifier le port JS de la cinématique et la géométrie de la scène | non — les tests concernés sont sautés s'il est absent |
 
 > `tools/convert_cad.py` (conversion STEP → GLB via `cadquery`/`pythonocc-core`) n'est **pas nécessaire pour ce projet** (Q7, [04](04-simulation-et-viewer.md#step--la-vraie-limite)) : la CAO se fait sous Onshape, qui exporte du GLTF directement. Gardé comme outil de repli si un STEP externe devait être intégré un jour, sans dépendance installée par défaut.
 >
 > **Empaquetage (Q11, 2026-08-09) : pas de PyInstaller.** Cible confirmée **Windows uniquement**, une installation Python classique est acceptable pour un usage personnel en atelier.
 
-Three.js est **déposé en local** dans `viewer/vendor/`, pas chargé depuis un CDN : le viewer doit fonctionner sans internet, dans un atelier.
+Three.js est **déposé en local** dans `viewer/vendor/`, pas chargé depuis un CDN : le viewer doit fonctionner sans internet, dans un atelier. Le dépôt se fait une fois, par `python tools/fetch_three.py` (version épinglée r0.169.0) ; `viewer/vendor/` est hors git — ce n'est pas du code du projet.
 
 ---
 
@@ -228,12 +241,15 @@ Three.js est **déposé en local** dans `viewer/vendor/`, pas chargé depuis un 
 Toutes les actions passent par une seule commande, ce qui évite d'avoir dix scripts qui se ressemblent :
 
 ```bash
-delta sim                      # ouvre le viewer dans le navigateur
-delta check configs/delta_v1.yaml     # valide une config et affiche les valeurs dérivées
-delta plan traj.yaml -o traj.json     # calcule une trajectoire sans rien afficher
-delta run traj.json --port COM5 --speed 0.1   # exécute sur le robot réel, à 10 % de vitesse
-delta home --port COM5
-delta jog --axis 1 --deg 5 --port COM5
+delta check  configs/delta_v1.yaml    # valide une config et affiche les valeurs dérivées
+delta torque configs/delta_v1.yaml    # bilan de couple par axe
+delta plan   configs/delta_v1.yaml --waypoints "…" [--csv out.csv]
+delta sim    configs/delta_v1.yaml    # ouvre le viewer dans le navigateur
+delta home   configs/delta_v1.yaml --port COM5 [--sequential]
+delta jog    configs/delta_v1.yaml --port COM5 --axis 1 --steps 200
+delta run    configs/delta_v1.yaml --port COM5 --speed 0.1 [--approach]
 ```
+
+**Écrit tel quel le 2026-08-12**, avec deux écarts par rapport à l'esquisse ci-dessus : le chemin de configuration est **positionnel et obligatoire** partout (une trajectoire n'a de sens que pour un robot donné), et `--fake` remplace `--port` pour parler au robot simulé — c'est aujourd'hui le seul mode éprouvé, le firmware 3 axes n'existant pas.
 
 Le drapeau `--speed` est un multiplicateur global appliqué au profil temporel. Il existe pour la tâche 9.1 (« première mise sous tension, vitesse très réduite ») et il ne peut jamais dépasser 1,0.
