@@ -73,7 +73,7 @@ Binaire, à trames délimitées. Identique dans les deux sens.
 | `0x15` | `FLUSH` | — | vide le buffer (à l'arrêt uniquement) |
 | `0x20` | `HOME` | 1 o : masque d'axes | lance la séquence de prise d'origine |
 | `0x21` | `SET_POS` | 12 o : 3 × int32 | force la position courante en pas |
-| `0x22` | `JOG` | 7 o : axe, int32 pas, uint16 pas/s | mouvement manuel d'un axe |
+| `0x22` | `JOG` | 7 o : axe, int32 pas, uint16 pas/s | mouvement manuel d'un axe ; un `JOG` par axe peut courir en parallèle |
 | `0x30` | `MOTORS` | 1 o : 0 = off, 1 = on | pilote la broche EN (D8) |
 | `0x31` | `GET_STATUS` | — | demande un état complet |
 | `0x32` | `GRIPPER` | 1 o : 0 = off, 1 = on | pilote l'électro-aimant (D12) — tout-ou-rien, Q5 |
@@ -127,6 +127,18 @@ Dimensionnement, avec `sample_period_ms: 5` et la vitesse max de 13 939 pas/s :
   15       1     emplacements_libres  uint8
   16       2     seg_courant          uint16      compteur modulo 65 536
 ```
+
+🔧 **Bits de `drapeaux`.** Même défaut que les codes de `NAK` : le champ était déclaré sur 2 octets sans qu'aucun bit ne soit défini.
+
+| Bit | Nom | Signification |
+|---|---|---|
+| `0x0001` | `JOG_ACTIVE` | **au moins un** axe est en cours de `JOG` |
+
+**Pourquoi ce bit existe.** Un `JOG` ne change pas d'état : le firmware reste en `IDLE` pendant tout le mouvement. Le PC n'avait donc aucun moyen de distinguer « à l'arrêt » de « en train de jogger ». Il enchaînait le `JOG` suivant trop tôt et récoltait un `NAK BAD_STATE` dont le message désignait `IDLE` — l'état qui, précisément, allait bien. Constaté sur le matériel réel le 2026-08-30.
+
+**Un bit pour trois axes.** Plusieurs `JOG` peuvent courir de front, un par axe — c'est ce qui permet de rejoindre une position sans que les bras se suivent. Le bit ne dit donc pas *lequel* bouge, seulement qu'il en reste un. C'est suffisant pour le seul usage qu'en fait le PC : savoir quand tout est arrêté. Si un jour il faut distinguer les axes, ce sont trois bits réservés à prendre, pas celui-ci à redéfinir — un firmware ancien répondrait sinon *faux* au lieu de répondre *moins*.
+
+Les 15 autres bits sont réservés. Un PC qui en voit un levé doit l'ignorer, pas refuser la trame.
 
 🔧 **Codes de `NAK`.** Le champ était déclaré sans être énuméré :
 
@@ -195,7 +207,32 @@ Trois transitions que le schéma ne montre pas, et qui sont dans le code :
 - **`ABORT` mode 1 (arrêt immédiat) mène en `ALARM`**, pas en `READY`. Couper les impulsions net à pleine vitesse fait perdre des pas sans qu'on sache combien — c'est exactement la définition d'une position inconnue. `ABORT` mode 0 (décélération) rend la main en `READY`.
 - **`HOME` exige les moteurs alimentés**, sinon `NAK BAD_STATE`.
 
-**`ALARM` ne se quitte que par une prise d'origine.** C'est volontairement strict : en boucle ouverte, dès qu'un événement anormal survient, la position réelle n'est plus connue avec certitude. Reprendre sans re-référencer, c'est travailler avec une position supposée — exactement le mode de défaillance décrit en [2.6](../notes/2.6-strategie-boucle-ouverte.md).
+🔧 **`SET_POS` mène en `READY` quand les moteurs sont alimentés** — y compris depuis `ALARM`. Décidé le 2026-09-03, en écrivant le firmware `segment_3axes`.
+
+Le schéma ci-dessus ne donnait qu'un chemin vers `READY` : `HOMING`. Or Q9 a bien tranché le *type* de fin de course, mais les contacteurs ne sont pas montés : aucun firmware n'implémente `HOME`. `READY` était donc inatteignable, `START` toujours refusé, et **aucune trajectoire ne pouvait tourner** — le blocage était dans la machine d'état, pas dans le code.
+
+`SET_POS` **est** la prise d'origine de cette machine ; c'est tout le sens de `delta setzero`. Il ouvre donc la même porte, y compris depuis `ALARM` : ce que `ALARM` exige, c'est un re-référencement, et déclarer la position est le re-référencement disponible.
+
+Ce que ça coûte est assumé et n'est pas nouveau : la répétabilité de l'origine devient celle du repère physique et de l'œil. C'est déjà le cas depuis que `setzero` existe — la machine d'état cessait simplement de le refléter. Quand les fins de course seront montées (7.5), `HOME` redeviendra le chemin normal sans que celui-ci ait à disparaître.
+
+> **Conséquence côté PC.** Ouvrir le port fait basculer DTR, donc redémarre l'Uno, donc remet la position à zéro : un zéro posé dans une session ne survit pas à la suivante (voir l'en-tête de `tools/jog_console.py`). `delta run --zero-here` alimente les moteurs et déclare la position **physique** courante comme origine, avant de partir. Les bras doivent donc déjà être sur leur repère : tout ce qui suit en dépend, butées comprises.
+
+**`ALARM` ne se quitte que par un re-référencement.** C'est volontairement strict : en boucle ouverte, dès qu'un événement anormal survient, la position réelle n'est plus connue avec certitude. Reprendre sans re-référencer, c'est travailler avec une position supposée — exactement le mode de défaillance décrit en [2.6](../notes/2.6-strategie-boucle-ouverte.md). `HOME` et `SET_POS` sont les deux formes de ce re-référencement ; rien d'autre ne sort d'`ALARM`.
+
+### 🔧 Arrêter un mouvement : à la fin du segment, jamais au milieu
+
+Décidé le 2026-09-03, en écrivant `segment_3axes`. La doc parlait de « décélération contrôlée » pour `HOLD` et `ABORT` mode 0 sans dire qui la calculait. Personne ne la calcule : le planificateur produit une trajectoire complète avant le départ, et le firmware n'a ni la place ni les données pour en fabriquer une nouvelle en cours de route.
+
+La règle retenue est donc plus simple, et surtout vraie : **on laisse finir le segment courant, puis on coupe.** Il n'y a pas de rampe. L'état d'arrivée dépend alors d'une seule question, la même que pour l'assèchement du buffer :
+
+| Le segment coupé portait… | Interprétation | État |
+|---|---|---|
+| moins de `stop_rate_steps_per_s` | on était déjà quasi à l'arrêt, la coupure est propre | `HOLD` (buffer gardé) ou `READY` |
+| plus | coupure nette à vitesse non nulle, des pas peuvent manquer | `ALARM` |
+
+C'est exactement le raisonnement qui vaut déjà à `ABORT` mode 1 de mener en `ALARM` : l'inertie du rotor dépasse le couple de maintien, et personne ne mesure la position pour savoir de combien.
+
+> **Écart connu et non tranché — assèchement de buffer.** Sur le même critère, `segment_3axes` répond `ALARM` là où ce document et `delta/robot/fake.py` prescrivent `HOLD`. Leur raisonnement (« décélérer ne fait pas quitter le chemin, aucun pas n'est perdu ») suppose la rampe qui n'existe pas. En pratique la différence ne se voit pas : le PC range `BUFFER_UNDERRUN` dans `STREAM_FATAL_EVENTS` et abandonne dans les deux cas. `fake.py` n'a donc **pas** été aligné — c'est une décision à prendre, pas un oubli.
 
 ---
 

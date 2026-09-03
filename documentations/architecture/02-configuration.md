@@ -80,7 +80,8 @@ transmission:
 # (2026-08-10), elles redeviennent limitantes par endroits — voir
 # l'avertissement sous les plafonds cartésiens.
 limits:
-  joint_speed_max: 300.0    # °/s — 50 RPM sortie, validé tâche 3.9
+  joint_speed_max: 300.0    # °/s — 50 RPM sortie, tâche 3.9,
+                            # confirmé sur le delta 3 axes le 2026-09-03
   joint_accel_max: 9000.0   # °/s² — mesuré au banc 1 axe, 300 g/110 mm — Q2, note 3.11
   joint_jerk_max: null      # optionnel, non utilisé en v1
 

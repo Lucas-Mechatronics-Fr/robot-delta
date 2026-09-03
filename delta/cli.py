@@ -392,6 +392,116 @@ def cmd_jog(args: argparse.Namespace) -> int:
         print(f"\n--rate {rate} hors domaine ]0 ; 65535]\n", file=sys.stderr)
         return 1
 
+    from .motion import joint_step_limits, steps_to_deg
+    from .robot import RobotClient, RobotError
+
+    try:
+        link = _open_link(args, cfg)
+    except Exception:
+        return 1
+
+    i = args.axis - 1
+    step_min, step_max = joint_step_limits(der)
+
+    client = RobotClient(link, cfg)
+    try:
+        client.connect()
+        client.motors(True)
+
+        # Garde de butee. Elle vit ICI et pas dans le firmware : les
+        # butees sont dans la config, et les recopier dans le croquis en
+        # ferait une deuxieme source de verite -- exactement ce que la
+        # doc 09 interdit. Le firmware reste un executant.
+        #
+        # Le jog est le seul mouvement qui ne passe PAS par le
+        # planificateur : `plan`/`run` valident les butees en amont,
+        # lui non. Sans cette garde, il est le seul chemin du projet
+        # qui peut conduire un bras dans sa butee mecanique.
+        status = client.get_status()
+        target = status.position[i] + args.steps
+
+        if not step_min[i] <= target <= step_max[i] and not args.force:
+            axis_name = cfg.axes[i].name
+            print(
+                f"\nJOG REFUSE - {axis_name} sortirait de ses butees\n"
+                f"  position actuelle : {status.position[i]:+d} pas "
+                f"({steps_to_deg(status.position[i], i, der):+.2f} deg)\n"
+                f"  cible demandee    : {target:+d} pas "
+                f"({steps_to_deg(target, i, der):+.2f} deg)\n"
+                f"  butees            : {step_min[i]:+d} a {step_max[i]:+d} pas "
+                f"({cfg.axes[i].angle_min:+.1f} a {cfg.axes[i].angle_max:+.1f} deg)\n"
+                f"\n  Cette garde ne vaut que ce que vaut le zero : elle compte"
+                f"\n  les pas depuis l'origine declaree, pas depuis la butee"
+                f"\n  reelle. Si le zero a ete pose au juge, elle peut laisser"
+                f"\n  passer un mouvement qui touche quand meme.\n"
+                f"\n  --force passe outre (necessaire pour se degager si le"
+                f"\n  zero a ete pose hors butees).\n",
+                file=sys.stderr,
+            )
+            return 1
+
+        client.jog(i, args.steps, rate)
+
+        # Attendre l'arret REEL avant de fermer le port. Le firmware
+        # reste en IDLE pendant le mouvement : seul le drapeau le dit.
+        # Sans cette attente on afficherait un etat pris en pleine
+        # course, et on fermerait le port sur un axe encore en train de
+        # tourner.
+        import time as _time
+        from .robot import FLAG_JOG_ACTIVE
+        _fin = _time.monotonic() + 30.0
+        while _time.monotonic() < _fin:
+            status = client.get_status()
+            if not status.flags & FLAG_JOG_ACTIVE:
+                break
+            _time.sleep(0.01)
+
+        status = client.get_status()
+        axis_name = cfg.axes[i].name
+        print(f"\nOK - {axis_name} : {args.steps:+d} pas a {rate} pas/s"
+              f"\n  position {status.position} pas, etat {status.state.name}"
+              f"\n  {axis_name} a {steps_to_deg(status.position[i], i, der):+.2f} deg"
+              f" (butees {cfg.axes[i].angle_min:+.1f} / {cfg.axes[i].angle_max:+.1f})\n")
+        return 0
+    except RobotError as exc:
+        print(f"\nJOG REFUSE\n  {exc}\n", file=sys.stderr)
+        return 1
+    finally:
+        client.close()
+
+
+def cmd_setzero(args: argparse.Namespace) -> int:
+    """Declare la position courante comme origine (doc 05, SET_POS 0x21).
+
+    C'est le substitut de la prise d'origine tant qu'il n'y a pas de
+    fins de course : on amene les bras sur un repere physique, a la
+    main ou au jog, et on decrete que c'est la l'origine.
+
+    La repetabilite vaut alors celle du repere et de l'oeil, pas celle
+    d'un capteur -- c'est tout l'objet de Q9. A refaire apres CHAQUE
+    coupure des moteurs : les relacher fait tomber le plateau, et la
+    doc 05 ramene alors en BOOT parce que la position n'a plus de sens.
+
+    Les moteurs ne sont volontairement PAS mis sous tension ici : poser
+    le zero suppose le plus souvent qu'on vient de bouger les bras a la
+    main, donc moteurs relaches.
+    """
+    try:
+        cfg, _der = load_config(args.config)
+    except ConfigError as exc:
+        print(f"\nCONFIGURATION INVALIDE\n{exc}\n", file=sys.stderr)
+        return 1
+
+    n = len(cfg.axes)
+    if args.steps is None:
+        steps = [0] * n
+    else:
+        steps = [int(s) for s in args.steps.split(",")]
+        if len(steps) != n:
+            print(f"\n--steps attend {n} valeurs separees par des virgules, "
+                  f"{len(steps)} fournie(s)\n", file=sys.stderr)
+            return 1
+
     from .robot import RobotClient, RobotError
 
     try:
@@ -401,16 +511,16 @@ def cmd_jog(args: argparse.Namespace) -> int:
 
     client = RobotClient(link, cfg)
     try:
-        client.connect()
-        client.motors(True)
-        client.jog(args.axis - 1, args.steps, rate)
+        info = client.connect()
+        print(f"connecte : firmware {info.firmware_major}.{info.firmware_minor}, "
+              f"{info.n_axes} axe(s), buffer {info.buffer_slots}")
+        client.set_position(tuple(steps))
         status = client.get_status()
-        axis_name = cfg.axes[args.axis - 1].name
-        print(f"\nOK - {axis_name} : {args.steps:+d} pas a {rate} pas/s"
-              f"\n  position {status.position} pas, etat {status.state.name}\n")
+        print(f"\nOK - origine posee, position {status.position} pas"
+              f"\n  etat {status.state.name}\n")
         return 0
     except RobotError as exc:
-        print(f"\nJOG REFUSE\n  {exc}\n", file=sys.stderr)
+        print(f"\nSET_POS REFUSE\n  {exc}\n", file=sys.stderr)
         return 1
     finally:
         client.close()
@@ -468,10 +578,32 @@ def cmd_run(args: argparse.Namespace) -> int:
                 print(f"  {sent}/{total} segments envoyes", end="\r")
 
         status = client.get_status()
+
+        if status.state is not State.READY and args.zero_here:
+            # Le chemin normal vers READY est la prise d'origine. Il
+            # n'existe pas ici : pas de fins de course montees (Q9), et
+            # `jog_console.py` explique pourquoi le zero pose dans une
+            # AUTRE session ne survit pas -- ouvrir le port fait basculer
+            # DTR, donc redemarre l'Uno, donc remet la position a zero.
+            #
+            # Ce drapeau assume la seule chose qui reste : declarer que
+            # le robot est, PHYSIQUEMENT, sur son repere d'origine. Les
+            # bras doivent donc y avoir ete amenes AVANT de lancer, et
+            # `--approach` fera le reste du chemin jusqu'au depart de la
+            # trajectoire.
+            print("--zero-here : moteurs sous tension, position courante "
+                  "declaree origine (0 pas sur les 3 axes)")
+            client.motors(True)
+            client.set_position(tuple([0] * len(cfg.axes)))
+            status = client.get_status()
+
         if status.state is not State.READY:
             raise RobotError(
                 f"robot en {status.state.name}, il faut etre en READY pour "
-                "demarrer (une prise d'origine est-elle faite ?)"
+                "demarrer. Sans fins de course, le seul chemin est de poser "
+                "l'origine : amene les bras sur leur repere physique "
+                "(`python tools/jog_console.py`), puis relance avec "
+                "--zero-here."
             )
         here = tuple(status.position[: len(prog.start_steps)])
         if here != prog.start_steps:
@@ -483,8 +615,38 @@ def cmd_run(args: argparse.Namespace) -> int:
                     "utilise `delta jog` toi-meme."
                 )
             approach = approach_program(here, prog.start_steps, cfg, der, speed=args.speed)
+
+            # L'approche ne doit JAMAIS aller plus vite que la
+            # trajectoire qu'elle prepare.
+            #
+            # Sans ce bridage, --speed est un mauvais bouton unique :
+            # l'approche est un point-a-point articulaire, assez long
+            # pour atteindre `joint_speed_max_steps_s`, alors que la
+            # trajectoire reste bridee par ses contraintes cartesiennes.
+            # A --speed 0.6, la trajectoire de reference plafonne a
+            # 4 329 pas/s quand l'approche monte a 7 560 -- on se ferait
+            # surprendre par le mouvement qui n'est meme pas celui qu'on
+            # voulait essayer.
+            #
+            # `approach_program` refuse a juste titre de se brider
+            # elle-meme : son plafond vient de la tache 3.9, validee sur
+            # UN axe au banc. Or l'approche fait tourner les trois
+            # ensemble, et la mise en service du 2026-09-03 a montre que
+            # le simultane decroche bien avant l'axe isole. C'est la
+            # raison nouvelle que sa docstring demandait -- mais elle est
+            # propre a `run`, pas a la fonction, donc elle vit ici.
+            if prog.peak_rate > 0.0 and approach.peak_rate > prog.peak_rate:
+                facteur = prog.peak_rate / approach.peak_rate
+                approach = approach_program(
+                    here, prog.start_steps, cfg, der,
+                    speed=max(args.speed * facteur, 1e-3),
+                )
+                print(f"approche bridee a la cadence de la trajectoire "
+                      f"({prog.peak_rate:,.0f} pas/s)")
+
             print(f"approche : {here} -> {prog.start_steps} pas "
-                  f"({approach.n_segments} segment(s), {approach.duration:.3f} s)")
+                  f"({approach.n_segments} segment(s), {approach.duration:.3f} s, "
+                  f"pointe {approach.peak_rate:,.0f} pas/s)")
             client.run(approach, on_progress=on_progress)
             print("  approche terminee\n")
 
@@ -605,7 +767,21 @@ def main(argv: list[str] | None = None) -> int:
                        help="increment signe, en pas")
     p_jog.add_argument("--rate", type=int, default=None, metavar="PAS_S",
                        help="cadence en pas/s (defaut : 10 %% de la vitesse max)")
+    p_jog.add_argument("--force", action="store_true",
+                       help="passe outre la garde de butee. Necessaire pour se "
+                            "degager quand le zero a ete pose hors butees ; "
+                            "dangereux partout ailleurs")
     p_jog.set_defaults(func=cmd_jog)
+
+    p_setzero = sub.add_parser("setzero",
+                               help="declare la position courante comme origine "
+                                    "(doc 05, SET_POS) -- a defaut de fins de course")
+    p_setzero.add_argument("config", help="chemin du fichier YAML")
+    _add_link_args(p_setzero)
+    p_setzero.add_argument("--steps", default=None, metavar="A,B,C",
+                           help="position a declarer, en pas, un entier par axe "
+                                "(defaut : 0,0,0)")
+    p_setzero.set_defaults(func=cmd_setzero)
 
     p_run = sub.add_parser("run", help="rejoue une trajectoire sur le robot (tache 8.4)")
     p_run.add_argument("config", help="chemin du fichier YAML")
@@ -618,6 +794,12 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--speed", type=float, default=1.0, metavar="0..1",
                        help="multiplicateur global de vitesse (tache 9.1 : "
                             "monter progressivement de 0.1 a 1.0)")
+    p_run.add_argument("--zero-here", action="store_true",
+                       help="alimente les moteurs et declare la position "
+                            "PHYSIQUE actuelle comme origine (0 pas), a defaut "
+                            "de fins de course. Les bras doivent deja etre sur "
+                            "leur repere : tout ce qui suit en depend, butees "
+                            "comprises")
     p_run.add_argument("--approach", action="store_true",
                        help="si le robot n'est pas au point de depart, l'y amener "
                             "d'abord par un mouvement synchronise sur tous les axes "

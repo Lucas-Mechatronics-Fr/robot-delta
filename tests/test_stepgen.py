@@ -383,3 +383,41 @@ def test_le_debit_reste_dans_le_budget(setup, reference):
 
     debit = program.byte_count() / program.duration
     assert debit < 3_000
+
+def test_les_butees_en_pas_correspondent_aux_angles_de_la_config(setup):
+    """La garde du jog compte des pas ; la config declare des degres.
+
+    Si cette conversion diverge de `joint_steps`, la garde protege un
+    repere pendant que le mouvement en suit un autre.
+    """
+    from delta.motion import joint_step_limits
+
+    cfg, der, _kin = setup
+    lo, hi = joint_step_limits(der)
+
+    for i, axis in enumerate(cfg.axes):
+        attendu_min = axis.angle_min * der.steps_per_deg
+        attendu_max = axis.angle_max * der.steps_per_deg
+        assert lo[i] == pytest.approx(attendu_min, abs=1)
+        assert hi[i] == pytest.approx(attendu_max, abs=1)
+        assert lo[i] < 0 < hi[i]      # le pas zero est dans les butees
+
+
+def test_direction_inverse_echange_les_butees(setup):
+    """Le piege de la conversion.
+
+    Avec `direction = -1`, l'angle minimal devient le pas MAXIMAL. Un
+    code qui supposerait « min_rad donne min_pas » inverserait la garde
+    et laisserait passer exactement les mouvements qu'elle doit refuser.
+    """
+    from delta.motion import joint_step_limits
+
+    _cfg, der, _kin = setup
+    lo, hi = joint_step_limits(der)
+
+    inverse = der.__class__(**{**der.__dict__, "direction": -der.direction})
+    lo_inv, hi_inv = joint_step_limits(inverse)
+
+    assert np.all(lo_inv == -hi)
+    assert np.all(hi_inv == -lo)
+    assert np.all(lo_inv < hi_inv)    # l'ordre reste croissant

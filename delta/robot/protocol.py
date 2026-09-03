@@ -47,6 +47,17 @@ MAX_PAYLOAD = 64
 SEGMENT_DURATION_MIN_US = 1_000
 SEGMENT_DURATION_MAX_US = 65_535
 
+#: Bits du champ `flags` de STATUS.
+#:
+#: La doc 05 declare `drapeaux` sur 2 octets sans en enumerer un seul.
+#: Le premier bit defini repond a un besoin concret : un JOG en cours
+#: n'est PAS un etat de la machine d'etat (on reste en IDLE), donc rien
+#: ne permettait au PC de savoir que l'axe bougeait encore. Il envoyait
+#: le jog suivant trop tot et se faisait refuser par un BAD_STATE dont
+#: le message -- « commande interdite dans l'etat courant (IDLE) » --
+#: designait justement l'etat qui allait bien.
+FLAG_JOG_ACTIVE = 0x0001
+
 
 class ProtocolError(Exception):
     """Trame impossible a construire ou a interpreter."""

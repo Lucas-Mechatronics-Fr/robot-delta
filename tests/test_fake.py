@@ -46,6 +46,7 @@ from delta.robot import (
     pack_jog,
     pack_motors,
     pack_segment,
+    pack_set_pos,
 )
 
 CONFIG = FsPath(__file__).resolve().parents[1] / "configs" / "delta_v1.yaml"
@@ -528,3 +529,49 @@ def test_occupation_minimale_du_buffer_est_mesuree(pc, clock, robot):
 
     assert robot.segments_executed == 4
     assert robot.min_occupancy == pytest.approx(0.5)
+
+
+# ------------------------------------------------------------------
+#  SET_POS comme prise d'origine (decision du 2026-09-03, doc 05)
+# ------------------------------------------------------------------
+
+
+def test_set_pos_mene_en_ready(pc, robot):
+    """Declarer la position EST une prise d'origine.
+
+    Sans ce chemin, READY serait inatteignable sur le materiel : la
+    machine d'etat de la doc 05 n'y menait que par HOMING, et les fins
+    de course de Q9 ne sont pas montees -- aucun firmware n'implemente
+    HOME. START serait donc toujours refuse et aucune trajectoire ne
+    pourrait tourner.
+
+    Ce test fige la decision cote PC ; `Firmware/segment_3axes` la tient
+    de son cote.
+    """
+    pc.ask(MsgType.MOTORS, pack_motors(True))
+    assert robot.state is State.IDLE
+
+    ack = pc.one(MsgType.SET_POS, pack_set_pos(100, -200, 300))
+    assert ack.state is State.READY
+    assert robot.position == (100, -200, 300)
+
+
+def test_set_pos_sans_moteurs_ne_mene_pas_en_ready(pc, robot):
+    """Moteurs relaches, le plateau est tombe : declarer une position
+    n'y change rien. On reste en BOOT, et c'est MOTORS on qui decidera."""
+    ack = pc.one(MsgType.SET_POS, pack_set_pos(0, 0, 0))
+    assert ack.state is State.BOOT
+
+
+def test_set_pos_est_la_seule_autre_sortie_d_alarm(pc, clock, robot):
+    """ALARM ne se quitte que par un re-referencement -- HOME, ou a
+    defaut SET_POS. Rien d'autre ne doit en sortir."""
+    bring_to_ready(pc, clock)
+    robot.trigger_endstop(0)
+    pc.recv()
+    assert robot.state is State.ALARM
+
+    assert pc.one(MsgType.START).code is NakCode.BAD_STATE
+
+    ack = pc.one(MsgType.SET_POS, pack_set_pos(0, 0, 0))
+    assert ack.state is State.READY

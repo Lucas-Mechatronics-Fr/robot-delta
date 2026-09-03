@@ -569,10 +569,29 @@ class FakeRobot:
         self._ack(seq)
 
     def _do_set_pos(self, seq: int, data: bytes) -> None:
+        """Declare la position courante. C'est aussi une prise d'origine.
+
+        SET_POS mene en READY quand les moteurs sont alimentes -- y
+        compris depuis ALARM. Ce n'est pas un raccourci de confort :
+        sans fins de course montees (Q9), HOME n'existe sur aucun
+        firmware, donc READY serait inatteignable et START toujours
+        refuse. Aucune trajectoire ne pourrait tourner.
+
+        Ce que ALARM exige, c'est un re-referencement ; declarer la
+        position EST le re-referencement disponible. Ce qu'on y perd
+        est reel et assume : la repetabilite devient celle du repere
+        physique et de l'oeil, pas celle d'un capteur.
+
+        Aligne sur `Firmware/segment_3axes` (decision 1 de son en-tete).
+        """
         if self._state is State.RUNNING:
             self._nak(seq, NakCode.BAD_STATE)
             return
         self._position = list(struct.unpack("<iii", data))[: self.n_axes]
+        self._buffer.clear()
+        self._current = None
+        if self._motors_on:
+            self._state = State.READY
         self._ack(seq)
 
     def _do_jog(self, seq: int, data: bytes) -> None:

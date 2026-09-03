@@ -24,7 +24,9 @@ from .stepgen import (
     StepProgram,
     StepSegment,
     approach_program,
+    joint_step_limits,
     joint_steps,
+    steps_to_deg,
     to_steps,
 )
 from .timing import Profile, forward_backward, integrate_time, plan_profile
@@ -61,7 +63,9 @@ __all__ = [
     "forward_backward",
     "integrate_time",
     "joint_ratio",
+    "joint_step_limits",
     "joint_steps",
+    "steps_to_deg",
     "limit_curve",
     "plan_path",
     "plan_profile",

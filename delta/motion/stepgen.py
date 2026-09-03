@@ -139,6 +139,39 @@ def joint_steps(thetas: np.ndarray, der: Derived) -> np.ndarray:
     return np.rint(relative * der.steps_per_rad * der.direction).astype(np.int64)
 
 
+def joint_step_limits(der: Derived) -> tuple[np.ndarray, np.ndarray]:
+    """Butees articulaires -> (pas_min, pas_max) absolus, par axe.
+
+    Passe deliberement par `joint_steps` au lieu de refaire la
+    conversion : les butees et les trajectoires DOIVENT compter les pas
+    de la meme facon. Deux conversions separees finiraient par diverger,
+    et la garde protegerait alors un repere pendant que le mouvement en
+    suivrait un autre -- une panne qui ne se voit qu'en cassant quelque
+    chose.
+
+    `direction = -1` inverse le sens du comptage, donc echange les deux
+    butees. D'ou le min/max explicite plutot qu'un ordre suppose.
+    """
+    bounds = joint_steps(
+        np.vstack([der.angle_min_rad, der.angle_max_rad]), der
+    )
+    return bounds.min(axis=0), bounds.max(axis=0)
+
+
+def steps_to_deg(steps: float, axis: int, der: Derived) -> float:
+    """Position en pas -> angle physique en degres, pour l'affichage.
+
+    Reciproque exacte de `joint_steps` sur un axe. Sert aux messages
+    d'erreur : « 5 200 pas » ne dit rien, « 112 deg pour une butee a
+    90 » se comprend sans calculer.
+    """
+    rad = (
+        der.home_offset_rad[axis]
+        + steps / (der.steps_per_rad * der.direction[axis])
+    )
+    return float(np.rad2deg(rad))
+
+
 def to_steps(
     traj: Trajectory,
     cfg: RobotConfig,

@@ -63,7 +63,13 @@ transmission:
 
 # --- LIMITES --------------------------------------------------
 limits:
-  joint_speed_max: 300.0    # deg/s = 50 RPM sortie, mesure tache 3.9
+  # VALIDE SUR LA MACHINE ASSEMBLEE le 2026-09-03 : 13 900 pas/s tenus
+  # sur les 3 axes menes de front (41 700 impulsions/s), 5 aller-retours
+  # sans perte de pas. Le plafond de ~6 000 pas/s observe les 2 seances
+  # precedentes etait une GIGUE d'ordonnancement du firmware de jog, pas
+  # une limite moteur -- corrigee en jog_3axes 0.6. Ne pas rabaisser.
+  joint_speed_max: 300.0    # deg/s = 50 RPM sortie ; banc 1 axe (3.9),
+                            # confirme sur le delta 3 axes le 2026-09-03
   joint_accel_max: 9000.0   # deg/s^2 - mesure au banc 1 axe, 300 g/110 mm (Q2, note 3.11)
   joint_jerk_max: null
   cartesian_speed_max: 500.0
