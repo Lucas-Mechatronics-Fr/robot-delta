@@ -662,7 +662,7 @@
   /* === DATA:BEGIN — généré depuis state.json par sync.py, ne pas éditer à la main === */
   const DATA = {
   "project": "Robot Delta",
-  "updated": "2026-08-12",
+  "updated": "2026-09-04",
   "goal": "Robot delta 3 axes fonctionnel, piloté depuis la simulation, capable d'un cycle pick-and-place.",
   "phases": [
     {
@@ -748,9 +748,9 @@
         },
         {
           "num": "2.4",
-          "status": "todo",
+          "status": "done",
           "text": "Budget CPU / RAM de l'Uno pour 3 axes coordonnés",
-          "note": "Mesurer la fréquence de pas soutenable à 3 axes, dimensionner le buffer de segments dans 2 Ko de RAM, chiffrer la marge restante pour l'ISR encodeur. Détermine si la phase 12 (boucle fermée) est réaliste sur cette plateforme ou impose un changement de MCU."
+          "note": "Chiffré le 2026-09-03/04 sur la machine, pas sur le papier. RAM : segment_3axes 0.7 occupe 685 o des 2 048 (33 %), dont 256 o pour le buffer de 32 segments (7.4) ; flash 7 340 o (22 %). CPU : la cadence soutenable à trois axes menés de front est de 13 900 pas/s, soit joint_speed_max. Le plafond n'est PAS par axe mais sur le TOTAL d'impulsions tous axes confondus (observé vers 20 000 imp/s) — c'est ce chiffre-là que grèvera tout travail ajouté dans la boucle, et il n'est apparu qu'après la correction de la gigue d'ordonnancement du jog (0.6, 2026-09-03). RESTE NON MESURÉ : ce que coûterait une ISR d'encodeur X4 sur trois axes prise sur cette marge — c'est-à-dire précisément ce qui déciderait de la phase 12. 12.3 en hérite ; la ligne est close sur ce qu'elle pouvait mesurer, pas sur cette question-là."
         },
         {
           "num": "2.5",
@@ -893,45 +893,46 @@
         },
         {
           "num": "4.2",
-          "status": "todo",
-          "next": true,
+          "status": "done",
           "text": "CAO du module d'axe réplicable x3 : moteur + réduction 11→115 + tension courroie + bras",
-          "note": "Reprend la solution mécanique validée au banc (3.14 / 3.15) au lieu de la réinventer. Ordre décidé 2026-08-08 (Q7 architecture) : dessiner et exporter un seul bras sous Onshape (GLTF direct) pour valider le pipeline viewer avant de dupliquer ×3."
+          "note": "Fait : les trois modules existent, montés et éprouvés jusqu'à 300 °/s sur la machine assemblée (mise en service 2026-09-03). La CAO vit sous Onshape, hors dépôt. L'export GLTF prévu par Q7 n'a PAS été fait — c'est lui, et non la conception, qui tient encore 14.5 bloquée."
         },
         {
           "num": "4.3",
-          "status": "todo",
+          "status": "done",
           "text": "CAO du châssis porteur (triangle supérieur + colonnes) et validation de sa rigidité",
-          "note": "Un delta est suspendu : le châssis reprend les efforts des 3 bras. Sa flexion se traduit directement en erreur de position au plateau."
+          "note": "Fait : le châssis porte la machine assemblée. Sa rigidité n'a pas été instrumentée — sa flexion, si elle existe, se lira dans l'erreur de position mesurée en 9.3 / 11.1, pas avant."
         },
         {
           "num": "4.4",
-          "status": "todo",
-          "text": "CAO des bras et avant-bras (parallélogrammes) aux longueurs figées en 2.2"
+          "status": "done",
+          "text": "CAO des bras et avant-bras (parallélogrammes) aux longueurs figées en 2.2",
+          "note": "Fait aux longueurs figées en 2.2 (L1 120 mm, L2 300 mm), avec les rotules imprimées de 4.1. Montés et menés jusqu'à 300 °/s le 2026-09-03."
         },
         {
           "num": "4.5",
-          "status": "todo",
+          "status": "done",
           "text": "CAO du plateau mobile avec interface de fixation d'effecteur",
-          "note": "Prévoir l'interface dès maintenant, même si la pince n'est réalisée qu'en phase 10 : la reprendre après coup impose de redémonter."
+          "note": "Fait : plateau mobile monté. L'interface de fixation d'effecteur est prévue mais n'a encore rien porté — elle ne sera vraiment validée qu'en 10.2, contre la pince réelle."
         },
         {
           "num": "4.6",
           "status": "todo",
+          "next": true,
           "text": "Intégration des butées et fins de course mécaniques pour le homing (3 axes)",
-          "note": "Étape oubliée : le homing (7.5) exige une butée répétable par axe. Elle se conçoit avec le châssis, pas après la fabrication."
+          "note": "TOUJOURS OUVERTE APRÈS L'ASSEMBLAGE, et c'est le manque le plus structurant de la machine. Sans butée répétable par axe : pas de homing (7.5), donc pas de zéro machine (9.2). Aujourd'hui l'origine se pose à la main au jog, bras sur repère physique, et une simple ouverture du port série la perd (elle redémarre l'Uno — voir 8.4 et 14.6). Se concevait avec le châssis ; se fera en reprise sur une machine montée, ce qui coûte plus cher."
         },
         {
           "num": "4.7",
           "status": "todo",
           "text": "Revue d'assemblage CAO : collisions, débattement -20°/+90°, espace de travail réellement atteint",
-          "note": "Dernier filet avant de dépenser du filament et des pièces : vérifier en CAO que les limites articulaires de 1.6 sont physiquement atteignables sans interférence. Inclut aussi (Q7) : export par pièce mobile sous Onshape, GLTF direct, origine sur chaque axe de rotation, visserie exclue. Vérifier aussi le débattement de rotule au coin (120 ; 0 ; -250) — marge calculée de seulement 5,6° (note 4.1), à confirmer physiquement, pas seulement en CAO."
+          "note": "Sa raison d'être initiale — vérifier avant de dépenser du filament — est passée : les pièces sont fabriquées et la machine tourne. Ce qui reste a changé de nature : (a) le débattement de rotule au coin (120 ; 0 ; -250), marge calculée de 5,6° seulement (note 4.1), se vérifie désormais SUR LA MACHINE — c'est 9.4 ; (b) l'export par pièce mobile sous Onshape (Q7 : GLTF direct, origine sur chaque axe de rotation, visserie exclue), dont dépend 14.5, n'est pas fait. C'est ce (b) qui justifie encore la ligne."
         },
         {
           "num": "4.8",
-          "status": "todo",
+          "status": "done",
           "text": "BOM complet et passage des commandes (rotules, roulements, courroies, poulies, profilés, visserie)",
-          "note": "Moteurs, drivers et alimentation sont déjà en stock. Le reste est à commander et constitue le chemin critique côté délais — à lancer dès 4.1 tranché, sans attendre la fin de la CAO."
+          "note": "Fait : pièces commandées, reçues et montées — la machine est assemblée. Le BOM lui-même n'est pas consigné dans le dépôt ; s'il faut refabriquer un axe, il est à reconstituer."
         }
       ]
     },
@@ -942,29 +943,33 @@
       "tasks": [
         {
           "num": "5.1",
-          "status": "todo",
-          "text": "Impression 3D / usinage des pièces"
+          "status": "done",
+          "text": "Impression 3D / usinage des pièces",
+          "note": "Fait : pièces imprimées et montées. La machine tourne depuis le 2026-09-03."
         },
         {
           "num": "5.2",
-          "status": "todo",
-          "text": "Assemblage du châssis porteur"
+          "status": "done",
+          "text": "Assemblage du châssis porteur",
+          "note": "Fait : châssis assemblé, il porte les trois axes de la machine en service."
         },
         {
           "num": "5.3",
-          "status": "todo",
-          "text": "Assemblage des 3 modules d'axe et alignement des poulies"
+          "status": "done",
+          "text": "Assemblage des 3 modules d'axe et alignement des poulies",
+          "note": "Fait. Contrôle d'alignement disponible seulement a posteriori, faute de mesure directe : pendant la recherche du plafond de vitesse (2026-09-03), aucun des trois axes ne s'est révélé plus faible que les autres — les trois passent seuls à la même cadence, et les trois sautaient ensemble avant la correction du firmware. Un module mal aligné se serait signalé là."
         },
         {
           "num": "5.4",
-          "status": "todo",
-          "text": "Montage des bras, avant-bras et plateau mobile"
+          "status": "done",
+          "text": "Montage des bras, avant-bras et plateau mobile",
+          "note": "Fait : bras, avant-bras et plateau mobile montés, avec les rotules imprimées de 4.1."
         },
         {
           "num": "5.5",
-          "status": "todo",
+          "status": "done",
           "text": "Vérification manuelle hors tension : débattement, jeu aux rotules, absence de collision",
-          "note": "Dernier point de contrôle avant toute mise sous tension. Un défaut trouvé ici coûte un démontage ; trouvé en 9.1, il casse une pièce."
+          "note": "Fait avant la première mise sous tension (9.1) : débattement, jeu aux rotules et absence de collision vérifiés à la main, hors tension."
         }
       ]
     },
@@ -975,15 +980,15 @@
       "tasks": [
         {
           "num": "6.1",
-          "status": "todo",
+          "status": "done",
           "text": "Câblage des 3 drivers X/Y/Z et réglage identique du Vref (0.8 V / 1.0 A par phase)",
-          "note": "Valeur issue de 3.9. Trois axes réglés différemment donnent trois comportements de décrochage différents."
+          "note": "Fait : les trois drivers X/Y/Z câblés et réglés au même Vref (valeur issue de 3.9). Vérification indirecte à l'exécution le 2026-09-03 : pendant le diagnostic du plafond de vitesse, aucun axe ni driver ne s'est révélé plus faible — les trois tiennent seuls la même cadence. Trois réglages différents auraient donné trois seuils de décrochage différents ; ce n'est pas ce qu'on a vu. RAPPEL DE BANC : relâcher les moteurs AVANT de couper le 12 V, sous peine de tuer un driver."
         },
         {
           "num": "6.2",
           "status": "todo",
           "text": "Montage et câblage des 3 fins de course (D9 / D10 / D11)",
-          "note": "Type tranché 2026-08-09 (Q9 architecture) : contacteurs mécaniques, contact NF."
+          "note": "Type tranché 2026-08-09 (Q9 architecture) : contacteurs mécaniques, contact NF, anti-rebond logiciel. TOUJOURS OUVERTE au 2026-09-04 : rien n'est monté, et le firmware refuse HOME pour cette raison. Bloque 7.5, 9.2, et le tiers de 6.5."
         },
         {
           "num": "6.3",
@@ -994,14 +999,15 @@
         },
         {
           "num": "6.4",
-          "status": "todo",
+          "status": "done",
           "text": "Faisceau, passage des câbles mobiles et repérage",
-          "note": "Les câbles suivent des bras en mouvement rapide : sans guidage, la fatigue et l'accrochage sont des pannes garanties."
+          "note": "Fait : faisceau passé et câbles mobiles guidés sur la machine assemblée, qui a tourné à pleine vitesse sans accrochage. La tenue en fatigue, elle, ne se juge pas sur quelques cycles — c'est 11.3."
         },
         {
           "num": "6.5",
-          "status": "todo",
-          "text": "Contrôle par axe hors mouvement : continuité, sens de rotation, cohérence des fins de course"
+          "status": "done",
+          "text": "Contrôle par axe hors mouvement : continuité, sens de rotation, cohérence des fins de course",
+          "note": "Fait pour ce qui existe : continuité et sens de rotation contrôlés axe par axe au jog (tools/jog_console.py), cohérence confirmée par la mise en service. La cohérence des FINS DE COURSE n'a pas pu être contrôlée — elles ne sont pas montées (6.2) ; ce tiers de la tâche est à reprendre avec elles."
         }
       ]
     },
@@ -1012,26 +1018,27 @@
       "tasks": [
         {
           "num": "7.1",
-          "status": "todo",
+          "status": "done",
           "text": "Banc 3 moteurs à vide, hors robot : piloter 3 steppers simultanément",
-          "note": "Faisable dès maintenant, les moteurs et drivers sont en stock. Permet de développer 7.2 à 7.4 pendant la CAO et la fabrication au lieu d'attendre l'assemblage."
+          "note": "Fait AUTREMENT que prévu, et l'écart mérite d'être noté : le banc 3 moteurs à vide n'a jamais existé. La machine a été assemblée avant que le firmware 3 axes soit prêt, donc les trois steppers ont été menés de front directement sur le robot (jog_3axes 0.6, 2026-09-03), jusqu'à 13 900 pas/s. L'intention — savoir piloter 3 axes simultanément — est remplie. Le bénéfice que la tâche visait, développer 7.2 à 7.4 pendant la fabrication, est lui perdu : c'est pour cela que le diagnostic de la gigue s'est fait sur la machine plutôt qu'au banc."
         },
         {
           "num": "7.2",
-          "status": "todo",
-          "text": "Générateur de pas 3 axes sur un timer unique (interpolation type Bresenham 3D)"
+          "status": "done",
+          "text": "Générateur de pas 3 axes sur un timer unique (interpolation type Bresenham 3D)",
+          "note": "Fait le 2026-09-03 dans Firmware/segment_3axes : Bresenham 3D sur interruption de Timer1 (CTC, prescaler 8), plus un second Bresenham sur le TEMPS — sans lui la somme des intervalles ne vaudrait pas la durée du segment et une trajectoire de 200 segments dériverait de son horaire. Non compilé (pas de chaîne Arduino sur ce poste) : arithmétique validée par tools/sim_segment_firmware.py, exacte sur les trajectoires de référence et sur 8 cas limites."
         },
         {
           "num": "7.3",
-          "status": "todo",
+          "status": "done",
           "text": "Profil trapézoïdal appliqué au segment coordonné",
-          "note": "Portage de l'algorithme de 3.4 depuis un axe isolé vers un segment 3 axes, où la rampe s'applique au déplacement résultant."
+          "note": "Portage de l'algorithme de 3.4 depuis un axe isolé vers un segment 3 axes, où la rampe s'applique au déplacement résultant. RÉSOLU AUTREMENT que prévu, et c'est une décision d'architecture, pas un raccourci : le profil est calculé CÔTÉ PC (delta/motion/timing.py, passe avant/arrière) et arrive au firmware déjà échantillonné en segments de durée imposée. Le firmware n'a donc aucune rampe à calculer — il exécute la durée qu'on lui donne. C'est ce qui permet à motion.validate() de vérifier a posteriori une trajectoire que le firmware ne peut plus altérer. Le jog, lui, garde sa rampe embarquée (Austin/AVR446) parce qu'il n'a pas de planificateur en amont. Validé sur la machine le 2026-09-03 avec 8.4, jusqu'à la vitesse pleine."
         },
         {
           "num": "7.4",
-          "status": "todo",
+          "status": "done",
           "text": "Buffer de segments et exécution continue sans à-coup entre segments",
-          "note": "Taille dimensionnée par 2.4. Sans buffer, chaque segment redémarre de zéro et la trajectoire devient saccadée."
+          "note": "Taille dimensionnée par 2.4. Sans buffer, chaque segment redémarre de zéro et la trajectoire devient saccadée. Fait le 2026-09-03 : file circulaire de 32 segments (256 o sur les 2 048 de l'Uno), un producteur (loop, sur SEGMENT) et un consommateur (l'ISR, en fin de segment) — l'enchaînement se fait dans le même passage d'interruption que le dernier pas du segment précédent, donc sans trou. Buffer vide en RUNNING : arbitré par la cadence du dernier segment (STOP_RATE_STEPS_S = 627), doc 05."
         },
         {
           "num": "7.5",
@@ -1042,13 +1049,15 @@
         {
           "num": "7.6",
           "status": "todo",
+          "next": true,
           "text": "Limites logicielles d'angle (-20° / +90°) et arrêt sur dépassement",
-          "note": "Étape oubliée : garde-fou logiciel dérivé de 1.6. Sans lui, une consigne erronée envoie un bras en butée à pleine vitesse."
+          "note": "Garde-fou logiciel dérivé de 1.6 : sans lui, une consigne erronée envoie un bras en butée à pleine vitesse. ÉTAT 2026-09-04 : une garde existe CÔTÉ PC (motion.check_step_limits, extraite de jog_console pour 14.6) et refuse un programme hors butées AVANT l'envoi — mais elle compare des pas à des butées et ne rattrape PAS un zéro déclaré au mauvais endroit, ce qui est justement le mode de défaillance d'une machine dont l'origine se pose à la main. Côté firmware, EV_SOFT_LIMIT est déclaré dans l'énumération d'événements et n'est JAMAIS émis : la garde embarquée reste entièrement à écrire. Engageable aujourd'hui, sans matériel — avec 14.4, c'est le travail logiciel disponible."
         },
         {
           "num": "7.7",
           "status": "todo",
-          "text": "Intégration firmware des contrôles Abort / Hold / Resume / E-Stop"
+          "text": "Intégration firmware des contrôles Abort / Hold / Resume / E-Stop",
+          "note": "ABORT / HOLD / RESUME / FLUSH implémentés le 2026-09-03 dans segment_3axes, avec une sémantique revue et propagée dans la doc 05 : on s'arrête à la FIN du segment courant, sans rampe de décélération — personne ne calculait la « décélération contrôlée » annoncée. Éprouvés sur la machine (8.4, 14.6), avec leur coût réel : au-delà de 627 pas/s l'arrêt passe en ALARM, donc perd l'origine, alors qu'une trajectoire en régime tourne à ~13 900 — c'est pourquoi le viewer n'offre pas de bouton pause. RESTE OUVERT, et c'est tout ce qui reste de cette ligne : l'arrêt d'urgence, qui dépend de Q6 (coupure physique du 12 V, tâche 6.3) et n'a encore aucun outillage logiciel."
         }
       ]
     },
@@ -1080,9 +1089,9 @@
         },
         {
           "num": "8.4",
-          "status": "blocked",
+          "status": "done",
           "text": "Rejouer une trajectoire simulée complète sur le robot réel",
-          "note": "Côté PC prêt et éprouvé depuis le 2026-08-09 contre fake.py (injection de fin de course, segment perdu, ACK abîmé, assèchement de buffer) ; sous-commandes delta run/home/jog écrites le 2026-08-12, avec --fake et --port. BLOQUÉE par la phase 7 (firmware 3 axes) : il n'y a aucun firmware en face de --port. Premier jalon quand il existera : delta jog sur le banc 1 axe."
+          "note": "FAIT le 2026-09-03. Le pick-and-place de référence tourne sur la machine assemblée, monté progressivement jusqu'à la VITESSE PLEINE (traj 1). Côté PC prêt depuis le 2026-08-09 contre fake.py ; le verrou était le firmware, levé par Firmware/segment_3axes 0.7 (SEGMENT/START, buffer 32, Bresenham 3D sur interruption Timer1). Base de temps mesurée exacte : écart FIXE ~62 ms de 0,2 à 3,2 s, aucune dérive proportionnelle. Procédure réelle : elle ne passe PAS par delta run --zero-here, parce qu'ouvrir le port redémarre l'Uno et relâche les moteurs AVANT que l'origine soit déclarée (le contournement dtr=False ne marche pas sur cette carte). On passe par tools/jog_console.py : se garer au jog, z, puis traj [v] — une seule ouverture de port."
         }
       ]
     },
@@ -1093,13 +1102,15 @@
       "tasks": [
         {
           "num": "9.1",
-          "status": "todo",
-          "text": "Première mise sous tension : mouvement à vide, vitesse très réduite, main sur l'arrêt d'urgence"
+          "status": "done",
+          "text": "Première mise sous tension : mouvement à vide, vitesse très réduite, main sur l'arrêt d'urgence",
+          "note": "Fait le 2026-09-03 : première mise sous tension du delta assemblé, jog axe par axe à vitesse très réduite (tools/jog_console.py), puis montée progressive jusqu'à 300 °/s une fois la gigue du firmware corrigée. À consigner honnêtement : il n'y avait PAS d'arrêt d'urgence coupant la puissance (6.3 toujours ouverte) — la parade était de couper l'alimentation à la main."
         },
         {
           "num": "9.2",
           "status": "todo",
-          "text": "Calibration du zéro machine par axe (offset après homing)"
+          "text": "Calibration du zéro machine par axe (offset après homing)",
+          "note": "Impossible tant que 4.6 / 6.2 ne sont pas montés : sans fin de course il n'y a pas de homing (7.5), donc aucun offset à calibrer. Aujourd'hui l'origine se pose à la main, bras sur repère physique, et se perd à chaque ouverture du port série (elle redémarre l'Uno). C'est cette contrainte qui a dicté la forme du panneau de pilotage en 14.6."
         },
         {
           "num": "9.3",
@@ -1255,7 +1266,7 @@
           "status": "todo",
           "next": true,
           "text": "Placement des points de passage à la souris (TransformControls, contrainte de plan, aimantation à l'enveloppe)",
-          "note": "Étape 6 du plan de migration, moitié « drag 3D ». Ne dépend de rien : ni de la CAO, ni du firmware. C'est le seul travail logiciel encore engageable aujourd'hui sans attendre une autre phase."
+          "note": "Étape 6 du plan de migration, moitié « drag 3D ». Ne dépend de rien : ni de la CAO, ni du firmware. Avec 7.6 (la garde d'angle embarquée), c'est le travail logiciel engageable aujourd'hui sans toucher au matériel."
         },
         {
           "num": "14.5",
@@ -1265,9 +1276,10 @@
         },
         {
           "num": "14.6",
-          "status": "blocked",
-          "text": "Piloter le robot depuis le viewer (connect / home / run / hold / abort)",
-          "note": "BLOQUÉE par la phase 7, comme 8.4. Le message robot_cmd existe et répond aujourd'hui un refus explicite qui dit pourquoi et par où passer (delta run --fake) — un bouton mort coûte plus cher qu'un refus argumenté."
+          "status": "done",
+          "text": "Piloter le robot depuis le viewer (connect / moteurs / jog / origine / envoyer / arrêt), et suivre le mouvement à l'écran en temps réel",
+          "doc": "14.6-piloter-depuis-le-viewer.md",
+          "note": "FAIT le 2026-09-04. Poser ses points et cliquer « envoyer » suffit : delta/server/pilot.py (nouveau) + viewer/src/robot-panel.js, panneau « Robot » dans le viewer. Débloquée par Firmware/segment_3axes 0.7, comme 8.4. TROIS CONTRAINTES ONT DICTÉ LA FORME, aucune n'est un choix de confort. (1) Le port s'ouvre UNE FOIS et reste ouvert : l'ouvrir redémarre l'Uno et efface l'origine posée à la main (pas de fins de course, Q9), donc un bouton qui appellerait delta run en sous-processus reproduirait exactement le piège de 8.4. D'où le pilote sur app.state et pas sur l'onglet (recharger la page ne coûte pas la mise en service), et le JOG + la pose du zéro DANS le navigateur, sinon parquer les bras obligerait à en sortir. (2) RobotClient.run() bloque plusieurs secondes : un fil dédié possède le port, deux files l'encadrent, et la WebSocket fait tourner deux tâches au lieu d'une boucle question/réponse. (3) PAS DE BOUTON PAUSE, et c'est une décision, pas un manque : HOLD comme ABORT s'arrêtent à la fin du segment courant et passent en ALARM au-delà de 627 pas/s, or une trajectoire en régime tourne à ~13 900 — un « pause » serait un « perds ton origine » sous un nom qui promet l'inverse. Un seul ARRÊT rouge, et le panneau écrit ce qu'il coûte. AJOUTS AU NOYAU : run(control=...), seule façon d'arrêter sans écrire sur le port depuis un autre fil (RunReport.aborted/.end_state) ; RobotClient.wait_jog_done et motion.check_step_limits EXTRAITS de jog_console plutôt que recopiés. GARDE AJOUTÉE : la géométrie n'est plus réglable robot branché. DEUX LIMITES ASSUMÉES : check_step_limits compare des pas à des butées et ne rattrape PAS un zéro déclaré au mauvais endroit ; et tout est éprouvé contre fake.py, qui ne modélise pas lastFast — le coût réel d'un arrêt (READY ou ALARM) reste à voir sur la machine. 24 tests ajoutés, 255 au total. VALIDÉ SUR LA MACHINE le 2026-09-04 : la séquence complète tourne sur le robot assemblé. SUITE ajoutée le même jour : l'écran SUIT le mouvement réel. Tête de lecture à 15 Hz ancrée sur le passage réel en RUNNING (et pas sur l'appel à run() : le premier remplissage du buffer fait ~105 ms à 250 000 bauds). L'approche est envoyée avec son chemin, la trajectoire NON — elle est déjà à l'écran, la renvoyer ouvrirait un second chemin entre le plan et l'affichage. Décalage résiduel = l'exécution firmware, ~62 ms FIXES mesurés en 8.4, délibérément non compensés. DÉFAUT DE FOND trouvé en mesurant : la boucle de remplissage de RobotClient.run() tournait à vide sans relâcher le GIL et affamait la boucle asyncio du serveur (poussée toutes les 190-340 ms par rafales). Corrigé par un sleep conditionné à _poll_sleep, nul par défaut, donc delta run et jog_console gardent la boucle exacte validée sur la machine ; bench_stream toujours à 94 %. 263 tests."
         }
       ]
     }

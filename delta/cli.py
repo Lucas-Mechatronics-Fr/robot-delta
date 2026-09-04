@@ -628,13 +628,24 @@ def cmd_run(args: argparse.Namespace) -> int:
             # surprendre par le mouvement qui n'est meme pas celui qu'on
             # voulait essayer.
             #
-            # `approach_program` refuse a juste titre de se brider
-            # elle-meme : son plafond vient de la tache 3.9, validee sur
-            # UN axe au banc. Or l'approche fait tourner les trois
-            # ensemble, et la mise en service du 2026-09-03 a montre que
-            # le simultane decroche bien avant l'axe isole. C'est la
-            # raison nouvelle que sa docstring demandait -- mais elle est
-            # propre a `run`, pas a la fonction, donc elle vit ici.
+            # Ce bridage n'est PAS une garde de securite, et il ne
+            # faut pas le presenter comme telle : depuis le 2026-09-03
+            # la machine assemblee tient 13 900 pas/s sur les trois axes
+            # menes de front, donc `joint_speed_max` est demontre et
+            # l'approche a le droit d'y aller.
+            #
+            # C'est une garde de PREVISIBILITE, pour la mise en service.
+            # Quand on tape --speed 0.3 pour y aller prudemment, on
+            # attend que rien de la seance ne tourne a plus de 30 % ;
+            # que le tout premier mouvement parte a 1,7 fois la pointe
+            # de la trajectoire qu'on voulait essayer va contre
+            # l'intention du bouton. Le jour ou la mise en service sera
+            # finie, ce bridage n'aura plus de raison d'etre.
+            #
+            # Il vit ici et pas dans `approach_program`, dont la
+            # docstring interdit a juste titre de rabaisser son plafond
+            # sans raison nouvelle : la raison est propre a `run`, la
+            # fonction garde son contrat general.
             if prog.peak_rate > 0.0 and approach.peak_rate > prog.peak_rate:
                 facteur = prog.peak_rate / approach.peak_rate
                 approach = approach_program(

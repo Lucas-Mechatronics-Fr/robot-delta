@@ -72,6 +72,28 @@ export class Playback {
     this._reanchor();
   }
 
+  /**
+   * Recale la tête de lecture sur une horloge extérieure, sans arrêter
+   * la lecture — c'est ce qui permet de suivre le robot.
+   *
+   * Pourquoi recaler plutôt que d'afficher directement la valeur reçue :
+   * le serveur en envoie quinze par seconde, le rendu en fait soixante.
+   * Poser la valeur telle quelle ferait avancer le robot par saccades de
+   * 66 ms. On s'en sert donc comme d'un point d'ancrage, et l'horloge du
+   * navigateur remplit les trois images suivantes.
+   *
+   * Aucun lissage entre deux recalages : ils viennent de l'horloge qui
+   * alimente le port série, donc ils ne dérivent pas l'un par rapport à
+   * l'autre. Lisser masquerait un vrai décrochage le jour où il y en
+   * aurait un.
+   */
+  follow(t) {
+    if (!this.traj) return;
+    this.t = Math.min(Math.max(t, 0), this.duration);
+    this.playing = true;
+    this._reanchor();
+  }
+
   setScale(scale) {
     this.scale = scale;
     this._reanchor(); // sinon le changement de facteur ferait un saut

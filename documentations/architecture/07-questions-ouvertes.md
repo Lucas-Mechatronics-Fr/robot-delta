@@ -145,6 +145,7 @@ Prévu dès le départ, ça ne coûte rien (c'est une case à cocher à l'export
 > **Réponse (2026-08-08) :**
 > 1. **Onshape**, avec export **GLTF direct** — pas de passage par STEP pour le viewer. Confirmé par un usage professionnel de cet export.
 > 2. **Le modèle n'existe pas encore.** Ordre de travail prévu : CAO d'un seul bras (module d'axe, tâche 4.2), puis duplication ×3.
+>    *Mise à jour 2026-09-04 : ce point n'est plus vrai. La CAO a été faite hors dépôt (Onshape), les pièces fabriquées et la machine assemblée — tâches 4.2 à 4.5 et 4.8 closes. Ce qui manque est **l'export** GLTF par pièce mobile, jamais réalisé : c'est lui, et lui seul, qui tient la tâche 14.5 bloquée. Reporté sur la tâche 4.7.*
 > 3. **Visserie exclue au maximum de l'export**, même pratique de simplification qu'en usage professionnel.
 >
 > Conséquence directe sur [04](04-simulation-et-viewer.md#step--la-vraie-limite) : la voie A/B de conversion STEP→GLB (`cadquery`/`pythonocc-core`, `tools/convert_cad.py`) devient **inutile pour ce projet** — Onshape court-circuite entièrement cette étape.

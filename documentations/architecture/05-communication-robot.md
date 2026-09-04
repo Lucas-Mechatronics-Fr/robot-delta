@@ -232,7 +232,24 @@ La règle retenue est donc plus simple, et surtout vraie : **on laisse finir le 
 
 C'est exactement le raisonnement qui vaut déjà à `ABORT` mode 1 de mener en `ALARM` : l'inertie du rotor dépasse le couple de maintien, et personne ne mesure la position pour savoir de combien.
 
+🔧 **Conséquence pour l'interface, tirée le 2026-09-04 (tâche 14.6) : il n'y a pas de bouton « pause ».** `stop_rate_steps_per_s` vaut 627 pas/s et une trajectoire en régime tourne à ~13 900 : la ligne du tableau qui s'applique est donc la seconde, vingt fois sur vingt. `HOLD` ne met pas en pause une trajectoire lancée — il perd l'origine en prétendant mettre en pause. Le viewer n'offre qu'un **ARRÊT**, et affiche `end_state` pour dire ce qu'il a coûté : `READY`, on repart ; `ALARM`, le zéro est à reposer.
+
 > **Écart connu et non tranché — assèchement de buffer.** Sur le même critère, `segment_3axes` répond `ALARM` là où ce document et `delta/robot/fake.py` prescrivent `HOLD`. Leur raisonnement (« décélérer ne fait pas quitter le chemin, aucun pas n'est perdu ») suppose la rampe qui n'existe pas. En pratique la différence ne se voit pas : le PC range `BUFFER_UNDERRUN` dans `STREAM_FATAL_EVENTS` et abandonne dans les deux cas. `fake.py` n'a donc **pas** été aligné — c'est une décision à prendre, pas un oubli.
+
+---
+
+## 🔧 Qui possède le port, et pour combien de temps
+
+**Décidé le 2026-09-04 (tâche 14.6).** Ce document décrivait des trames sans dire qui tient le fil. Sur cette machine, la réponse n'est pas un détail d'implémentation :
+
+> **Ouvrir le port série redémarre l'Uno.** DTR bascule, le bootloader repart, la carte revient en `BOOT` — moteurs relâchés, position à zéro. Comme les fins de course ne sont pas montées (Q9), le seul chemin vers `READY` est de **déclarer l'origine à la main** ; un redémarrage l'efface. Vérifié sur cette carte le 2026-09-03 : poser `dtr = False` avant `open()` n'y change rien.
+
+Deux règles en découlent, et elles s'appliquent à tout ce qui parle au robot :
+
+1. **Une séance de travail = une ouverture de port.** Tout ce qui doit précéder un mouvement — mettre les moteurs sous tension, jogger jusqu'aux repères, déclarer le zéro — doit tenir dans la **même** ouverture. C'est la raison d'être de `tools/jog_console.py`, et celle du panneau robot du viewer.
+2. **Un seul fil possède le client.** `RobotClient.run()` est bloquant pendant toute la trajectoire ; émettre un `ABORT` depuis un autre fil écrirait sur le port pendant qu'on le lit, et brouillerait le compte des séquences. D'où `run(control=...)` : un rappel sondé à chaque tour de boucle, qui rend `"abort"` quand l'opérateur le demande. Le fil qui lit est celui qui écrit, du début à la fin.
+
+`delta run` reste un processus à lui seul, donc soumis à la règle 1 : il ne convient qu'aux séances où l'origine peut être déclarée dans la même invocation (`--zero-here`).
 
 ---
 
@@ -378,7 +395,7 @@ Le point 4 évite un piège désagréable : une config déclarant 64 emplacement
 
 **Fait le 2026-08-09.** `robot/fake.py` expose la même interface qu'un port série (`write`, `read`, `in_waiting`) : il décode les trames pour de vrai, simule un buffer qui se vide en temps réel, tient la machine d'état ci-dessus, et sait tomber en panne sur commande.
 
-Ça permet d'écrire et de valider tout le contrôle de flux, la machine d'état et la gestion d'erreur **avant** que le firmware 3 axes n'existe (phase 7 non commencée) — et de rejouer à volonté des pannes qu'on ne saurait pas provoquer sur commande avec du vrai matériel.
+Ça a permis d'écrire et de valider tout le contrôle de flux, la machine d'état et la gestion d'erreur **avant** que le firmware 3 axes n'existe — et de rejouer à volonté des pannes qu'on ne saurait pas provoquer sur commande avec du vrai matériel. Depuis que `Firmware/segment_3axes` existe (2026-09-03), il sert toujours : c'est ce qui permet d'éprouver le panneau robot du viewer, `delta run` et `jog_console` sans immobiliser la machine, et le viewer offre une case **« faux robot »** pour ça.
 
 | Panne injectable | Appel | Ce que ça éprouve |
 |---|---|---|

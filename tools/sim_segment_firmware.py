@@ -3,15 +3,17 @@ Simulation de l'arithmetique ENTIERE de `Firmware/segment_3axes`.
 
 POURQUOI CE SCRIPT EXISTE
 
-Il n'y a pas de chaine de compilation Arduino sur ce poste : le
-firmware n'est jamais compile ici, encore moins execute. La seule
-verification possible avant de le flasher est de rejouer son
-arithmetique -- a la virgule pres, avec les memes largeurs d'entiers --
-sur des trajectoires reelles produites par `motion/stepgen.py`.
+Le croquis se COMPILE sur ce poste (l'IDE Arduino embarque un
+`arduino-cli`, voir firmware/README.md) -- mais compiler ne dit rien de
+ce qui casse vraiment dans un generateur de pas : l'arithmetique
+entiere. Ce script la rejoue, a la virgule pres, avec les memes
+largeurs d'entiers, sur des trajectoires reelles produites par
+`motion/stepgen.py`.
 
-Ce n'est pas un simulateur de moteur. Il ne dit rien du decrochage, de
-l'inertie, ni du temps que met vraiment une interruption a s'executer.
-Il repond a quatre questions, et seulement a celles-la :
+Ce n'est pas un simulateur de moteur, et surtout PAS un simulateur
+d'ordonnancement : il ne dit rien du decrochage, de l'inertie, ni du
+temps que met vraiment une interruption a s'executer. Il repond a
+quatre questions, et seulement a celles-la :
 
   1. Un segment depose-t-il EXACTEMENT les pas qu'il annonce ?
   2. La somme des intervalles vaut-elle EXACTEMENT sa duree ?
@@ -106,6 +108,8 @@ class SimReport:
     total_us: int = 0
     timer_chunks: int = 0
     floored_intervals: int = 0
+    isr_calls: int = 0        # passages dans l'interruption
+    pulses: int = 0           # impulsions emises, tous axes confondus
 
     @property
     def min_interval_us(self) -> int:
@@ -196,6 +200,7 @@ def simulate(program: StepProgram) -> SimReport:
             elapsed += _schedule(interval, report)
 
             # --- l'ISR elle-meme : Bresenham sur les AXES ---------
+            report.isr_calls += 1
             for i in range(n_axes):
                 cur_err[i] = _u16(
                     cur_err[i] + cur_abs[i], f"segment {index} : curErr[{i}]"
@@ -203,6 +208,7 @@ def simulate(program: StepProgram) -> SimReport:
                 if cur_err[i] >= cur_n:
                     cur_err[i] -= cur_n
                     emitted[i] += 1
+                    report.pulses += 1
                     position[i] += cur_dir[i]
 
             # Regularite : ou en serait l'axe i s'il etait reparti
@@ -501,11 +507,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  position finale .............. {report.final_position}")
     print(f"  duree cumulee ................ {report.total_us / 1e6:.6f} s")
 
-    # La cadence de pointe est le chiffre a confronter au plafond MESURE
-    # sur la machine, pas a `joint_speed_max` de la config : le
-    # planificateur respecte la config, la mecanique ne respecte que la
-    # physique. Au 2026-09-03 le simultane trois axes n'est propre que
-    # jusqu'a 6 000 pas/s (129 deg/s) -- voir la note de mise en service.
+    # Cadence de pointe, a confronter a ce que la MACHINE a demontre.
+    #
+    # Au 2026-09-03, le delta assemble tient 13 900 pas/s sur les trois
+    # axes menes de front (jog_3axes 0.6) : `joint_speed_max: 300` est
+    # valide sur la machine reelle, plus seulement au banc 1 axe. Le
+    # plafond de ~6 000 pas/s mesure les seances precedentes etait un
+    # artefact d'ordonnancement du firmware, pas une limite physique --
+    # ne pas le ressortir.
     dt_min = report.min_interval_us
     if dt_min:
         pointe = 1e6 / dt_min
@@ -523,8 +532,43 @@ def main(argv: list[str] | None = None) -> int:
               f"({charge:.0f} % de l'intervalle le plus court)")
         print(f"  reste pour la liaison serie .. {dt_min - ISR_COST_US} us "
               "au pire")
+
     print(f"  attentes decoupees (>30 ms) .. {report.timer_chunks}")
     print(f"  intervalles au plancher (4 us) {report.floored_intervals}")
+
+    # LA variable du diagnostic du 2026-09-03 : ce qui a fait sauter la
+    # 0.5 du jog n'etait pas la cadence par axe mais le TOTAL
+    # d'impulsions par seconde -- un axe seul a 12 545 pas/s etait
+    # parfait, trois axes a la meme cadence sautaient. Seuil vers
+    # 20 000 imp/s.
+    #
+    # Ici la comparaison n'est pas directe, et c'est tout l'interet de
+    # l'architecture : le cout est paye par PASSAGE D'INTERRUPTION, pas
+    # par impulsion. Les trois axes dus partent dans UNE ecriture de
+    # PORTD, donc un tick a trois impulsions coute le meme prix qu'un
+    # tick a une seule. C'est le taux d'ISR qu'il faut confronter au
+    # budget, pas le taux d'impulsions.
+    if report.total_us:
+        secondes = report.total_us / 1e6
+        isr_hz = report.isr_calls / secondes
+        imp_hz = report.pulses / secondes
+        print("\nCharge, au sens du diagnostic du 2026-09-03")
+        print(f"  impulsions emises ............ {report.pulses:,} "
+              f"({imp_hz:,.0f}/s en moyenne)")
+        print(f"  passages d'interruption ...... {report.isr_calls:,} "
+              f"({isr_hz:,.0f}/s en moyenne)")
+        if dt_min:
+            print(f"  taux d'ISR de POINTE ......... {1e6 / dt_min:,.0f}/s")
+        print("  (une ISR emet jusqu'a 3 impulsions en une ecriture de")
+        print("   PORTD : c'est le taux d'ISR qui coute, pas celui des")
+        print("   impulsions -- l'inverse du jog de la 0.5)")
+
+    print("\n  Ce que ce script ne verra JAMAIS : la GIGUE.")
+    print("  Il rejoue l'arithmetique, pas l'ordonnancement reel. Une")
+    print("  duree totale exacte ne prouve rien sur la regularite des")
+    print("  intervalles -- c'est precisement ce qui a masque la panne")
+    print("  du jog 0.5 pendant une seance entiere. Seul le materiel")
+    print("  tranchera.")
 
     print("\nRegularite du Bresenham")
     print(f"  ecart max a la repartition ... {report.worst_lag_steps:.2f} pas")

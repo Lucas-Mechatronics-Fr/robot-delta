@@ -30,6 +30,8 @@ import numpy as np
 import pytest
 
 from delta.config import load_config
+from delta.config.derived import derive
+from delta.config.schema import RobotConfig
 from delta.kinematics import DeltaKinematics
 from delta.motion import (
     DURATION_MAX_US,
@@ -37,6 +39,7 @@ from delta.motion import (
     PlanningError,
     Trajectory,
     approach_program,
+    check_step_limits,
     joint_steps,
     plan_waypoints,
     to_steps,
@@ -421,3 +424,66 @@ def test_direction_inverse_echange_les_butees(setup):
     assert np.all(lo_inv == -hi)
     assert np.all(hi_inv == -lo)
     assert np.all(lo_inv < hi_inv)    # l'ordre reste croissant
+
+
+# ---------------------------------------------------------------- butees
+
+
+def test_span_couvre_le_milieu_de_la_trajectoire_pas_seulement_les_bouts(setup, reference):
+    """Un chemin peut sortir puis revenir. Les extremites n'en diraient rien."""
+    cfg, der, _kin = setup
+    prog = to_steps(reference, cfg, der)
+    bas, haut = prog.step_span()
+
+    for i in range(len(bas)):
+        assert bas[i] <= min(prog.start_steps[i], prog.end_steps[i])
+        assert haut[i] >= max(prog.start_steps[i], prog.end_steps[i])
+
+    # Et le parcours reconstitue exactement, sans qu'un increment traine.
+    pos = list(prog.start_steps)
+    for seg in prog.segments:
+        for i, d in enumerate(seg.deltas):
+            pos[i] += d
+    assert tuple(pos) == prog.end_steps
+
+
+def test_check_step_limits_se_tait_sur_une_trajectoire_saine(setup, reference):
+    cfg, der, _kin = setup
+    assert check_step_limits(to_steps(reference, cfg, der), cfg, der) == []
+
+
+def test_check_step_limits_designe_l_axe_et_l_angle_fautifs(setup, reference):
+    """Le dernier controle avant le port serie, dans l'unite du firmware.
+
+    On resserre la butee de l'axe 1 sous ce que la trajectoire parcourt
+    reellement. Le message doit nommer l'axe et donner des DEGRES : « 5
+    200 pas » ne dit rien a personne, « 62 deg pour une butee a 30 » se
+    comprend sans calculer.
+    """
+    cfg, der, _kin = setup
+    prog = to_steps(reference, cfg, der)
+
+    data = cfg.model_dump()
+    data["axes"][0]["angle_max"] = 30.0
+    serre = RobotConfig.model_validate(data)
+    lignes = check_step_limits(prog, serre, derive(serre))
+
+    assert len(lignes) == 1
+    assert lignes[0].startswith(cfg.axes[0].name)
+    assert "30.0" in lignes[0]          # la butee, telle que la config la donne
+
+
+def test_check_step_limits_signale_chaque_axe_fautif(setup, reference):
+    cfg, der, _kin = setup
+    prog = to_steps(reference, cfg, der)
+
+    # Debattement minimal impose par la config (10 deg) : on descend
+    # juste au-dessus, ce qui suffit largement -- la trajectoire de
+    # reference balaie plus de 40 deg sur chaque axe.
+    data = cfg.model_dump()
+    for axe in data["axes"]:
+        axe["angle_min"] = -5.0
+        axe["angle_max"] = 6.0
+    serre = RobotConfig.model_validate(data)
+
+    assert len(check_step_limits(prog, serre, derive(serre))) == len(cfg.axes)

@@ -11,6 +11,11 @@
  * cause du bridage — vient du même objet `Trajectory` que
  * `motion/stepgen.py` convertira en pas moteur. C'est ce qui donne son
  * sens à « ce que tu vois est ce que le robot fera ».
+ *
+ * Depuis la tâche 14.6 la phrase se termine sur la machine : le panneau
+ * robot envoie `robot_cmd` et le serveur convertit la DERNIÈRE
+ * trajectoire affichée. Pas de second chemin, pas de recalcul au clic —
+ * l'écran et l'axe moteur partent du même objet.
  */
 
 import { Stage } from './scene.js';
@@ -22,6 +27,7 @@ import { PathTube } from './path-tube.js';
 import { Playback } from './playback.js';
 import { Waypoints } from './waypoints.js';
 import { Readout } from './readout.js';
+import { RobotPanel } from './robot-panel.js';
 import { Chart, legend } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +44,17 @@ let config = null;
 let preview = null;
 let robot = null;
 let scrubbing = false;
+
+// Le mouvement du robot réel, quand il y en a un.
+//
+// `live` ne sert QUE pour l'approche : elle n'est pas à l'écran, le
+// serveur en envoie donc le chemin. La trajectoire, elle, est déjà
+// affichée — on la rejoue avec `playback`, et le serveur ne donne que
+// le tempo. C'est la même règle que partout ici : un seul objet entre
+// le plan et l'écran, sinon les deux finissent par diverger.
+let live = null;
+let following = null;
+let userScale = 1;
 
 const link = new Link(onMessage, (up) => {
   const el = $('link');
@@ -59,6 +76,11 @@ const readout = new Readout({
   onParam: (path, value) => link.send({ type: 'set_param', path, value }),
 });
 
+const robotPanel = new RobotPanel(
+  (msg) => link.send(msg),
+  (level, text) => readout.showMessage(level, text),
+);
+
 const chartAngles = new Chart($('chartAngles'), { unit: '°' });
 const chartSpeeds = new Chart($('chartSpeeds'), { unit: '°/s' });
 
@@ -75,6 +97,13 @@ function onMessage(msg) {
       msg.level === 'error' ? 'err' : msg.level === 'warn' ? 'warn' : 'info',
       msg.message,
     );
+    case 'robot_state': return robotPanel.setState(msg);
+    case 'robot_motion': return onMotion(msg);
+    case 'robot_playhead': return (live || playback).follow(msg.t);
+    case 'robot_motion_end': return onMotionEnd(msg);
+    case 'robot_ports': return robotPanel.setPorts(msg);
+    case 'robot_progress': return robotPanel.setProgress(msg);
+    case 'robot_report': return robotPanel.setReport(msg);
     default: console.warn('message inconnu', msg);
   }
 }
@@ -114,8 +143,17 @@ function onAssets(msg) {
 }
 
 function onTrajectory(msg) {
+  // Replanifier pendant que la machine exécute : l'écran ne montre plus
+  // ce qui tourne. Le mouvement n'est pas interrompu pour autant — le
+  // robot exécute des pas déjà calculés, que rien ici ne peut changer.
+  if (following && Math.abs(msg.duration - playback.duration) > 0.01) {
+    readout.showMessage('warn',
+      "les points ont changé pendant l'exécution : l'écran ne montre plus "
+      + 'la trajectoire que la machine est en train de parcourir.');
+  }
   waypoints.setServerError(null);
   readout.setPlan(msg);
+  robotPanel.setPlan(msg);
   playback.setTrajectory(msg);
 
   const vmax = config ? config.limits.cartesian_speed_max : Math.max(...msg.speeds);
@@ -142,7 +180,94 @@ function onTrajectory(msg) {
 
 function onPlanError(msg) {
   readout.setError(msg.message);
+  // Le bouton « envoyer » se ferme en même temps que la trajectoire
+  // disparaît de l'écran : il n'y a plus rien à envoyer qui soit
+  // affiché, et envoyer ce qui n'est plus montré est exactement la
+  // promesse qu'on essaie de tenir.
+  robotPanel.setPlan(null);
   waypoints.setServerError(msg.index === null ? null : { index: msg.index, message: msg.message });
+}
+
+// ------------------------------------------------------- suivi du robot
+
+/**
+ * Un mouvement commence sur la machine : l'écran se met à le suivre.
+ *
+ * L'horloge de référence est celle du PC, qui est aussi celle qui
+ * alimente le port série. Ce n'est donc pas une animation lancée « à
+ * peu près en même temps » : c'est la même horloge, recalée quinze fois
+ * par seconde. Ce qui sépare encore l'écran du bras, c'est l'exécution
+ * dans le firmware — mesurée à la tâche 8.4 : **un décalage FIXE
+ * d'environ 62 ms, sans dérive**, de 0,2 à 3,2 s de trajectoire. Soit
+ * une image et demie. On ne le corrige pas : compenser un chiffre
+ * mesuré une fois sur une seule machine ferait mentir l'affichage le
+ * jour où il changerait.
+ */
+function onMotion(msg) {
+  following = msg.phase;
+  $('playBtn').disabled = true;
+  $('playBtn').textContent = '⏱ suit le robot';
+  // La réglette de position aussi : la tirer pendant que la machine
+  // bouge mettrait l'écran ailleurs que le bras, ce qui est exactement
+  // ce qu'on cherche à éviter.
+  $('scrub').disabled = true;
+
+  if (msg.samples) {
+    // L'approche : pas à l'écran, donc le serveur l'envoie.
+    live = new Playback();
+    live.setTrajectory(approachAsTrajectory(msg));
+    live.loop = false;
+    live.setScale(1);
+    live.follow(0);
+    return;
+  }
+
+  live = null;
+  // Garde : l'écran doit montrer CE QUI TOURNE. Le serveur envoie la
+  // durée du programme et son échelle ; leur produit doit retomber sur
+  // la durée affichée. Si quelqu'un a déplacé un point entre le clic et
+  // le départ, l'écran rejouerait autre chose que la machine — mieux
+  // vaut le dire que d'animer un mensonge bien synchronisé.
+  const attendue = msg.duration * msg.speed;
+  if (Math.abs(attendue - playback.duration) > 0.01) {
+    readout.showMessage('warn',
+      `l'écran montre une trajectoire de ${playback.duration.toFixed(3)} s, la machine `
+      + `en exécute une de ${attendue.toFixed(3)} s : l'animation ne représente pas `
+      + `ce qui tourne.`);
+  }
+  playback.loop = false;
+  playback.setScale(msg.speed);
+  playback.follow(0);
+}
+
+function onMotionEnd(msg) {
+  if (msg.phase === following) {
+    following = null;
+    live = null;
+    playback.pause();
+    playback.loop = true;
+    playback.setScale(userScale);
+    $('playBtn').disabled = false;
+    $('playBtn').textContent = '▶ lecture';
+    $('scrub').disabled = false;
+  }
+}
+
+/** Le chemin d'approche, mis dans la forme qu'attend `Playback`. */
+function approachAsTrajectory(msg) {
+  const e = msg.samples;
+  const zeros = e.times.map(() => 0);
+  return {
+    duration: msg.duration,
+    times: e.times,
+    points: e.points,
+    thetas_deg: e.thetas_deg,
+    speeds: zeros,
+    joint_speeds_deg: e.thetas_deg.map(() => [0, 0, 0]),
+    // L'approche n'a pas de courbe de limites : rien ne la « bride » au
+    // sens du planificateur, c'est un point-à-point articulaire.
+    limits: { s: [0], binding: [-1] },
+  };
 }
 
 // ---------------------------------------------------------------- rendu
@@ -150,14 +275,20 @@ function onPlanError(msg) {
 let lastChartDraw = 0;
 
 stage.onFrame((now) => {
-  playback.update(now);
-  const sample = playback.sampleAt(playback.t);
+  // `live` pendant l'approche, `playback` le reste du temps. Sans ça, le
+  // robot dessiné sauterait d'un bond au départ de la trajectoire
+  // pendant que le vrai bras, lui, y va en une seconde.
+  const source = live || playback;
+  source.update(now);
+  const sample = source.sampleAt(source.t);
   if (!sample || !robot) return;
 
   robot.setPose(sample.point, sample.thetas);
   robot.highlight(sample.bindingAxis >= 0 ? sample.bindingAxis : -1);
 
-  $('hudTime').textContent = `${playback.t.toFixed(3)} s`;
+  $('hudTime').textContent = following
+    ? `${source.t.toFixed(3)} s · ${following}`
+    : `${source.t.toFixed(3)} s`;
   $('hudPose').textContent =
     `${sample.point.map((v) => v.toFixed(1)).join(' ; ')} mm · ${sample.speed.toFixed(0)} mm/s`;
   $('hudBind').textContent = bindingLabel(sample.bindingAxis);
@@ -204,7 +335,11 @@ $('scrub').addEventListener('input', (ev) => {
 
 $('speedScale').addEventListener('input', (ev) => {
   const v = Number(ev.target.value);
-  playback.setScale(v);
+  userScale = v;
+  // Pendant un mouvement, l'échelle appartient au robot : la réglette
+  // est un facteur d'OBSERVATION, et l'observation doit suivre la
+  // machine. Le réglage est mémorisé et reprend à la fin.
+  if (!following) playback.setScale(v);
   $('speedLabel').textContent = `${v.toFixed(1).replace('.', ',')}×`;
 });
 

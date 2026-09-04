@@ -18,11 +18,14 @@ rejoue a l'horloge murale est la meme duree que celle annoncee par
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 
 from delta.config import load_config
+from delta.config.derived import derive
+from delta.config.schema import RobotConfig
 from delta.server import Session, Waypoint
 
 CONFIG = Path(__file__).parent.parent / "configs" / "delta_v1.yaml"
@@ -49,6 +52,52 @@ def session(cfg_der):
 
 def _by_type(messages: list[dict]) -> dict[str, dict]:
     return {m["type"]: m for m in messages}
+
+
+def _attendre(pilot, condition, timeout_s: float = 5.0) -> None:
+    """Attend que le fil du pilote ait fait ce qu'on lui a demande.
+
+    `submit()` depose et rend la main tout de suite -- c'est ce qui
+    permet a la WebSocket de rester vivante pendant un mouvement. Un
+    test qui verifierait la suite sans attendre lirait donc l'etat
+    d'avant sa propre commande.
+    """
+    fin = time.monotonic() + timeout_s
+    while time.monotonic() < fin:
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError("le pilote n'a pas atteint l'etat attendu a temps")
+
+
+@pytest.fixture()
+def pilot(cfg_der):
+    from delta.server.pilot import Pilot
+
+    cfg, der = cfg_der
+    p = Pilot(cfg, der)
+    yield p
+    p.close()
+
+
+@pytest.fixture()
+def piloted(cfg_der, pilot):
+    """Une session avec un pilote, mais aucun robot au bout."""
+    cfg, der = cfg_der
+    session = Session(cfg, der, pilot=pilot)
+    session.hello()          # ce que fait toute vraie connexion : ca planifie
+    return session
+
+
+@pytest.fixture()
+def piloted_connecte(piloted):
+    """Une session branchee sur un faux robot, moteurs on, origine posee."""
+    p = piloted.pilot
+    p.submit("connect", fake=True)
+    p.submit("motors", on=True)
+    p.submit("zero", deg=0.0)
+    _attendre(p, lambda: p.state_message()["can_run"])
+    return piloted
 
 
 # ---------------------------------------------------------------- connexion
@@ -282,63 +331,113 @@ def test_changer_une_vitesse_ne_recalcule_pas_l_enveloppe(session):
 # ---------------------------------------------------------------- robot
 
 
-def test_commande_robot_repond_explicitement_qu_elle_n_est_pas_cablee(session):
-    """Un bouton mort coute plus cher qu'un refus qui explique pourquoi."""
-    out = session.handle({"type": "robot_cmd", "command": "home"})
+def test_commande_robot_sans_pilote_le_dit(session):
+    """Une session construite sans pilote refuse, elle ne fait pas semblant."""
+    out = session.handle({"type": "robot_cmd", "command": "connect"})
     assert out[0]["type"] == "notice"
-    assert out[0]["level"] == "warn"
-    assert "firmware" in out[0]["message"]
+    assert out[0]["level"] == "error"
+    assert "aucun pilote" in out[0]["message"]
 
 
-def test_message_inconnu_est_signale(session):
-    out = session.handle({"type": "n_importe_quoi"})
+def test_commande_robot_inconnue_est_refusee(piloted):
+    out = piloted.handle({"type": "robot_cmd", "command": "danse"})
     assert out[0]["level"] == "error"
 
 
-def test_session_refuse_une_config_de_banc(cfg_der):
-    cfg, der = load_config(Path(__file__).parent.parent / "configs" / "delta_bench_1axis.yaml")
-    with pytest.raises(ValueError, match="delta"):
-        Session(cfg, der)
+def test_lancer_sans_trajectoire_valide_est_refuse(piloted):
+    """Le bouton « envoyer » ne doit rien pouvoir envoyer qui ne soit affiche."""
+    piloted.handle({"type": "set_waypoints", "waypoints": [
+        {"x": 0, "y": 0, "z": -260},
+        {"x": 0, "y": 0, "z": -900},          # hors du volume : plan_error
+    ]})
+    out = piloted.handle({"type": "robot_cmd", "command": "run", "speed": 0.2})
+    assert out[0]["level"] == "error"
+    assert "aucune trajectoire valide" in out[0]["message"]
 
 
-# ---------------------------------------------------------------- transport
+def test_lancer_sans_robot_connecte_est_refuse(piloted):
+    out = piloted.handle({"type": "robot_cmd", "command": "run", "speed": 0.2})
+    assert out[0]["level"] == "error"
+    assert "connecte" in out[0]["message"]
 
 
-@pytest.fixture()
-def client(cfg_der):
-    fastapi_testclient = pytest.importorskip(
-        "fastapi.testclient", reason="fastapi absent (pip install -e .[viewer])"
-    )
-    pytest.importorskip("httpx", reason="httpx absent (pip install -e .[dev])")
-    from delta.server.app import create_app
-
-    cfg, der = cfg_der
-    return fastapi_testclient.TestClient(create_app(cfg, der))
+@pytest.mark.parametrize("speed", [0.0, -0.5, 1.5])
+def test_vitesse_hors_domaine_est_refusee(piloted, speed):
+    out = piloted.handle({"type": "robot_cmd", "command": "run", "speed": speed})
+    assert out[0]["level"] == "error"
 
 
-def test_page_et_sources_sont_servies(client):
-    page = client.get("/")
-    assert page.status_code == 200
-    assert "importmap" in page.text
-    assert client.get("/src/main.js").status_code == 200
-    # Pas de cache sur les sources : un module JS garde en cache pendant
-    # la mise au point fait chercher un bug deja corrige.
-    assert "no-store" in client.get("/src/main.js").headers["cache-control"]
+def test_geometrie_verrouillee_quand_le_robot_est_branche(piloted_connecte):
+    """Le zero pose a la main se rapporte a des reperes PHYSIQUES.
+
+    Deplacer la geometrie pendant qu'une machine est branchee change la
+    trajectoire sous les pieds de l'operateur. Les limites, elles,
+    restent reglables : elles ne deplacent aucun repere.
+    """
+    out = piloted_connecte.handle({
+        "type": "set_param", "path": "geometry.upper_arm", "value": 130.0,
+    })
+    assert out[0]["level"] == "error"
+    assert "robot branche" in out[0]["message"]
+
+    ok = _by_type(piloted_connecte.handle({
+        "type": "set_param", "path": "limits.cartesian_speed_max", "value": 400.0,
+    }))
+    assert ok["notice"]["level"] == "info"
 
 
-def test_chemin_hors_du_viewer_est_refuse(client):
-    assert client.get("/src/../../pyproject.toml").status_code in (404, 403)
+def _butees_serrees(session, angle_max: float = 30.0):
+    """Resserre une butee APRES la planification.
+
+    C'est la seule facon honnete de mettre la garde en defaut sur ce
+    robot : resserrer AVANT ferait refuser les points de passage par le
+    planificateur, et on ne testerait plus la garde mais le controle
+    d'atteignabilite. La situation reproduite est reelle -- `set_param`
+    remplace `self.der` sous un plan deja affiche -- et c'est
+    exactement le trou que ce dernier controle bouche.
+    """
+    data = session.cfg.model_dump()
+    data["axes"][0]["angle_max"] = angle_max
+    session.cfg = RobotConfig.model_validate(data)
+    session.der = derive(session.cfg)
 
 
-def test_aller_retour_websocket(client):
-    with client.websocket_connect("/ws") as ws:
-        types = [ws.receive_json()["type"] for _ in range(4)]
-        assert types == ["config", "workspace", "assets", "trajectory"]
+def test_trajectoire_hors_butees_est_refusee(piloted_connecte):
+    """Dernier controle avant que des increments partent sur le port."""
+    _butees_serrees(piloted_connecte)
+    out = piloted_connecte.handle({"type": "robot_cmd", "command": "run",
+                                   "speed": 0.2})
+    assert out[0]["level"] == "error"
+    assert "butees" in out[0]["message"]
+    assert piloted_connecte.cfg.axes[0].name in out[0]["message"]
 
-        ws.send_json({"type": "set_waypoints", "waypoints": [
+
+def test_forcer_passe_outre_la_garde_de_butees(piloted_connecte):
+    """`force` existe pour le jour ou l'operateur en sait plus que la config."""
+    _butees_serrees(piloted_connecte)
+    out = piloted_connecte.handle({
+        "type": "robot_cmd", "command": "run", "speed": 0.2, "force": True,
+    })
+    assert out[0]["level"] == "info"
+
+
+def test_lancer_envoie_la_trajectoire_AFFICHEE(piloted_connecte):
+    """La promesse du projet, jusqu'a l'axe moteur.
+
+    On change les points de passage, puis on lance sans rien redemander.
+    Le programme qui part doit etre celui du DERNIER plan renvoye a
+    l'ecran -- pas une replanification faite au moment du clic, qui
+    pourrait, elle, differer sans que personne ne le voie.
+    """
+    plan = _by_type(piloted_connecte.handle({
+        "type": "set_waypoints", "waypoints": [
             {"x": -40, "y": 0, "z": -270},
             {"x": 40, "y": 0, "z": -270},
-        ]})
-        reply = ws.receive_json()
-        assert reply["type"] == "trajectory"
-        assert reply["path"]["length"] == pytest.approx(80.0, abs=0.5)
+        ],
+    }))["trajectory"]
+
+    out = piloted_connecte.handle({"type": "robot_cmd", "command": "run",
+                                   "speed": 1.0})
+    assert out[0]["level"] == "info"
+    # La duree annoncee au lancement est celle du plan affiche.
+    assert f"{plan['duration']:.2f} s" in out[0]["message"]

@@ -2,7 +2,7 @@
 
 Retour au [README](README.md).
 
-C'est le cœur du logiciel, et la partie qui n'existe pas encore (tâche 1.7). Ce document explique **pourquoi** le découpage en quatre étapes (`path` → `limits` → `timing` → `trajectory`) est le bon, avant de décrire chaque brique.
+C'est le cœur du logiciel (tâche 1.7, écrite le 2026-08-09 : `delta/motion/`). Ce document explique **pourquoi** le découpage en quatre étapes (`path` → `limits` → `timing` → `trajectory`) est le bon, avant de décrire chaque brique.
 
 ---
 

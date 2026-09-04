@@ -1,9 +1,9 @@
 # Architecture logicielle — Robot Delta
 
-**Version :** 0.1 — **validée**, mise à jour le 2026-08-12
-**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont **toutes tranchées** (dernière : Q2, accélération articulaire, 2026-08-10). **Les étapes 1 à 5 du [plan de migration](08-plan-de-migration.md) sont implémentées** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/`, `delta/robot/`, `delta/server/` et `viewer/` : **226 tests**, tâches 1.7, 1.8, 8.1, 8.2 et 8.3 closes, CLI complète (`check`, `torque`, `plan`, `sim`, `home`, `jog`, `run`).
+**Version :** 0.1 — **validée**, mise à jour le 2026-09-04
+**Statut :** les 11 questions de [07](07-questions-ouvertes.md) sont **toutes tranchées** (dernière : Q2, accélération articulaire, 2026-08-10). **Les étapes 1 à 5 du [plan de migration](08-plan-de-migration.md) sont implémentées**, et **l'étape 7 (robot réel) l'est depuis le 2026-09-03** — `delta/config/`, `delta/kinematics/`, `delta/dynamics/`, `delta/motion/`, `delta/robot/`, `delta/server/` et `viewer/` : **263 tests**, tâches 1.7, 1.8, 8.1, 8.2, 8.3, **8.4** et **14.6** closes, CLI complète (`check`, `torque`, `plan`, `sim`, `home`, `jog`, `run`).
 
-**Tout ce qui pouvait être écrit sans le reste du projet l'est.** Ce qui reste côté logiciel dépend d'autre chose : l'étape 6 (CAO dans le viewer) attend un modèle GLTF — phase 4 ; l'étape 7 (robot réel, tâche 8.4) attend le firmware 3 axes — phase 7. Seule exception, faisable à tout moment : le placement des points **à la souris**, moitié de l'étape 6 qui ne dépend de rien.
+**Ce qui restait suspendu ne l'est plus qu'à moitié.** L'étape 7 (robot réel) attendait le firmware 3 axes : il existe depuis le 2026-09-03 (`Firmware/segment_3axes` 0.7), la trajectoire de référence tourne sur la machine assemblée (8.4) et se lance depuis le viewer (14.6). Reste suspendue l'étape 6 (CAO dans le viewer) : la machine est pourtant construite, mais aucun modèle n'a été **exporté** en GLTF depuis Onshape (tâche 4.7). Faisable à tout moment et indépendant de tout : le placement des points **à la souris**, moitié de l'étape 6 (tâche 14.4).
 
 **Le point dur du streaming est levé (2026-08-09) :** l'occupation minimale du buffer mesurée sur ce PC est de **94 %** en usage normal (`tools/bench_stream.py`), et `transport.py` a été validé contre du matériel réel — 100 000 octets à 23 271 o/s, zéro erreur. Détail dans [06](06-limites-materielles.md#-réserve-du-buffer--160-ms-face-à-windows--mesuré).
 
@@ -115,7 +115,7 @@ C'est le meilleur moyen de comprendre le découpage. Tu poses 4 points dans le v
 
 Les étapes 7a et 7b partent **du même objet** (l'étape 6). C'est là que se joue la promesse « ce que tu vois est ce que le robot fait ».
 
-L'étape 4 est celle qui n'existe pas encore et qui est la plus subtile : sur un robot delta, une vitesse constante de l'effecteur ne correspond pas du tout à une vitesse constante des moteurs, et le rapport entre les deux change énormément selon l'endroit de l'espace de travail. C'est expliqué en détail dans [03](03-cinematique-et-planification.md).
+L'étape 4 est la plus subtile (écrite depuis le 2026-08-09, `delta/motion/timing.py`) : sur un robot delta, une vitesse constante de l'effecteur ne correspond pas du tout à une vitesse constante des moteurs, et le rapport entre les deux change énormément selon l'endroit de l'espace de travail. C'est expliqué en détail dans [03](03-cinematique-et-planification.md).
 
 ---
 

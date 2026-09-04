@@ -48,7 +48,8 @@ Robot Delta/
 │  ├─ server/                    ← « parler au navigateur »
 │  │  ├─ __init__.py      ✅
 │  │  ├─ app.py           ✅      serveur HTTP + WebSocket — un tuyau, rien d'autre
-│  │  └─ messages.py      ✅      le vocabulaire PC ↔ viewer, ET toute la logique
+│  │  ├─ messages.py      ✅      le vocabulaire PC ↔ viewer, ET toute la logique
+│  │  └─ pilot.py         ✅      possède le port série : un fil, une file
 │  │
 │  └─ cli.py              ✅      ligne de commande (point d'entrée unique)
 │
@@ -66,6 +67,7 @@ Robot Delta/
 │  │  ├─ playback.js      ✅      lecture de la trajectoire à l'horloge réelle
 │  │  ├─ charts.js        ✅      graphes d'angles et de vitesses (canvas 2D)
 │  │  ├─ readout.js       ✅      panneau « résultat » + réglages en direct
+│  │  ├─ robot-panel.js   ✅      panneau « robot » : mise en service et envoi
 │  │  └─ kinematics-preview.js ✅ IK en JS, POUR L'AFFICHAGE UNIQUEMENT
 │  ├─ test/               ✅      tests exécutés par node (playback, géométrie)
 │  ├─ node_modules/three/ ✅      3 fichiers de redirection vers vendor/, pour node
@@ -179,14 +181,19 @@ C'est le module le plus dense. Il est expliqué en détail dans [03](03-cinemati
 |---|---|
 | `app.py` | Sert les fichiers du viewer et tient une connexion WebSocket ouverte avec lui. **Ne calcule rien.** |
 | `messages.py` | Le vocabulaire échangé avec le viewer, dans les deux sens, **et toute la logique de session**. Le pendant de `protocol.py`, mais côté navigateur. |
+| `pilot.py` | **Possède le port série**, sur un fil à lui. Reçoit des commandes par une file, rend état et rapports par une autre. |
 
 > **Même partage que `protocol` / `transport`, pour la même raison.** `messages.py` se teste en lui passant un dictionnaire et en regardant ce qui sort — sans navigateur, sans socket, sans boucle asynchrone. Ce qui reste dans `app.py` est du routage : les seuls défauts qu'il peut introduire sont des défauts de transport.
+
+> **`pilot.py` vit sur `app.state`, pas sur la session.** Il survit donc aux onglets. Ce n'est pas une optimisation : refermer le port redémarre l'Uno et efface l'origine posée à la main (voir [05](05-communication-robot.md#-qui-possède-le-port-et-pour-combien-de-temps)). Recharger la page ne doit pas coûter la mise en service. Il se teste comme `messages.py` — `submit()` dépose, `drain()` relève — contre `fake.py`.
 
 ### `viewer/` — l'écran
 
 Détaillé dans [04](04-simulation-et-viewer.md). Le point à retenir :
 
 > `kinematics-preview.js` est le **seul** fichier JS autorisé à faire du calcul cinématique, et uniquement pour le retour visuel immédiat pendant que tu déplaces un point. Rien de ce qu'il produit ne part jamais vers le robot.
+
+> `robot-panel.js` non plus ne calcule rien : « envoyer » porte une vitesse, pas des pas. C'est `messages.py` qui va chercher la **dernière trajectoire affichée** et la convertit.
 
 ---
 

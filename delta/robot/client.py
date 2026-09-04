@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from ..config.schema import RobotConfig
 from ..motion.stepgen import StepProgram
 from .protocol import (
+    FLAG_JOG_ACTIVE,
     PROTOCOL_VERSION,
     Ack,
     Event,
@@ -131,6 +132,11 @@ class RunReport:
     buffer_slots: int = 0
     crc_errors: int = 0
     events: list[Event] = field(default_factory=list)
+    aborted: bool = False
+    #: Vrai quand `control()` a demande l'arret (voir `run`). Ce n'est
+    #: PAS une panne : le rapport est complet et la trajectoire est
+    #: simplement incomplete. `end_state` dit ce qu'il en coute.
+    end_state: State | None = None
 
     @property
     def min_occupancy(self) -> float:
@@ -223,6 +229,15 @@ class RobotClient:
     @property
     def info(self) -> Info | None:
         return self._info
+
+    @property
+    def last_status(self) -> Status | None:
+        """Le dernier STATUS recu, sans en redemander un.
+
+        Pour l'affichage : `get_status()` occupe la boucle `loop()` de
+        l'Uno, et rafraichir un panneau ne justifie pas de la charger.
+        """
+        return self._status
 
     @property
     def events(self) -> list[Event]:
@@ -462,6 +477,57 @@ class RobotClient:
     def set_position(self, steps: tuple[int, int, int]) -> Ack:
         return self._command(MsgType.SET_POS, pack_set_pos(*steps))
 
+    def wait_jog_done(
+        self,
+        min_duration_s: float = 0.0,
+        timeout_s: float = 30.0,
+        poll_s: float = 0.010,
+    ) -> tuple[Status, bool]:
+        """Rend la main quand le jog a REELLEMENT fini de bouger.
+
+        Un jog laisse le firmware en IDLE pendant tout le mouvement : la
+        machine d'etat ne distingue pas « a l'arret » de « en train de
+        jogger ». Sans cette attente, l'appelant croit le mouvement fini
+        alors que le bras tourne encore, et le jog suivant se fait
+        refuser par un BAD_STATE incomprehensible.
+
+        Deux facons de savoir, et il en faut deux :
+
+        1. `FLAG_JOG_ACTIVE`, qui est la bonne reponse -- le firmware
+           sait exactement quand il a emis son dernier pas.
+        2. A defaut, la DUREE MINIMALE du mouvement (`min_duration_s`),
+           calculee par l'appelant.
+
+        Le repli n'est pas de la prudence gratuite : un firmware
+        anterieur au drapeau renvoie un STATUS de meme taille avec
+        `drapeaux = 0`, et rien ne distingue alors « aucun jog en
+        cours » de « je ne sais pas repondre ».
+
+        Rend `(status, drapeau_vu)`. Le second terme dit si le drapeau a
+        reellement ete vu leve : sans lui, on est sorti sur le plancher
+        de duree, et le temps ecoule ne mesure que ce plancher -- surtout
+        pas le mouvement. Toute mesure batie dessus serait un chiffre
+        invente.
+
+        `poll_s` borne la finesse de la mesure. Le descendre la
+        rendrait plus fine MAIS fausserait ce qu'elle mesure : chaque
+        GET_STATUS occupe la meme boucle `loop()` que la generation de
+        pas. Sonder deux fois plus vite, c'est charger le suspect
+        pendant l'interrogatoire.
+        """
+        debut = self._clock()
+        vu_actif = False
+        while self._clock() - debut < timeout_s:
+            status = self.get_status()
+            if status.flags & FLAG_JOG_ACTIVE:
+                vu_actif = True                  # le firmware sait repondre
+            elif vu_actif or self._clock() - debut >= min_duration_s:
+                return status, vu_actif
+            time.sleep(poll_s)
+        raise LinkTimeout(
+            f"le firmware signale un jog encore actif apres {timeout_s:.0f} s"
+        )
+
     def flush(self) -> Ack:
         return self._command(MsgType.FLUSH)
 
@@ -506,6 +572,7 @@ class RobotClient:
         self,
         program: StepProgram,
         on_progress: Callable[[int, int], None] | None = None,
+        control: Callable[[], str | None] | None = None,
     ) -> RunReport:
         """Envoie un programme de pas et attend la fin du mouvement.
 
@@ -514,6 +581,19 @@ class RobotClient:
         aller-retour entre deux segments. A 250 000 baud plus la latence
         USB de Windows (0,5 a 2 ms), le ping-pong viderait le buffer a
         chaque cycle.
+
+        `control` est un rappel sans argument, sonde a chaque tour de
+        boucle, qui rend `"abort"` pour demander l'arret et `None` sinon.
+        Il existe parce que `run()` est bloquant pendant toute la
+        trajectoire : sans lui, un appelant qui a un bouton d'arret --
+        le viewer -- n'a aucun moyen de se faire entendre, et emettre un
+        ABORT depuis un AUTRE fil ecrirait sur le port pendant qu'on le
+        lit. Un seul fil possede le port, du debut a la fin.
+
+        L'arret rend un rapport avec `aborted` vrai ; il ne leve pas.
+        Ce n'est pas une panne, c'est une decision de l'operateur, et le
+        chiffre qui compte apres coup (`end_state`) n'est pas une
+        exception mais un etat : voir `_abort_and_drain`.
         """
         self._check_before_run(program)
         self._pending_events.clear()
@@ -528,8 +608,22 @@ class RobotClient:
         sent = 0
         t0 = self._clock()
 
+        def finish() -> RunReport:
+            report.wall_duration = self._clock() - t0
+            report.segments_sent = sent
+            report.crc_errors = self._dec.crc_errors
+            report.events = list(self._events)
+            report.max_free_slots = self._max_free_seen
+            report.end_state = self._state
+            return report
+
         try:
             while sent < len(segments) or self._outstanding or not started:
+                # 0. l'operateur a-t-il demande l'arret ?
+                if control is not None and control() == "abort":
+                    self._abort_and_drain(report, started)
+                    return finish()
+
                 # 1. remplir tant qu'il y a du credit
                 while sent < len(segments) and self._credit() > 0:
                     seg = segments[sent]
@@ -585,25 +679,101 @@ class RobotClient:
                         "-- la liaison ne suit plus"
                     )
 
+                # Rendre la main quand il n'y a RIEN a faire : credit
+                # epuise, tout est parti, on attend qu'une place se
+                # libere.
+                #
+                # Sans ca cette boucle tourne a vide a plein regime, et
+                # sous CPython elle ne relache jamais le GIL -- ce qui
+                # affame les autres fils du meme processus. Mesure le
+                # 2026-09-04 : le serveur du viewer, qui pousse l'etat
+                # vers le navigateur depuis une boucle asyncio, ne
+                # passait plus que toutes les 190 a 340 ms pendant le
+                # remplissage, contre 60 ms des que `_wait_until_done`
+                # prenait le relais -- laquelle dort, donc relache.
+                #
+                # Le garde-fou est `_poll_sleep`, qui vaut ZERO par
+                # defaut : `delta run` et `jog_console.py` gardent
+                # exactement la boucle qui a tenu 94 % d'occupation de
+                # buffer sur cette machine. Seul un appelant qui reclame
+                # explicitement un sondage -- le pilote du viewer --
+                # accepte de dormir ici, et il ne dort que quand il n'a
+                # rien a emettre, pour 1 ms sur un buffer de 160.
+                if self._poll_sleep and started and self._credit() <= 0:
+                    time.sleep(self._poll_sleep)
+
             # 4. le buffer se vide : on reste bavard, sinon le chien de
             #    garde du firmware coupe a 250 ms de silence.
-            self._wait_until_done(program, report)
+            if self._wait_until_done(program, report, control):
+                return finish()
 
         except RobotFault:
             self._safe_stop()
-            report.wall_duration = self._clock() - t0
-            report.segments_sent = sent
-            report.crc_errors = self._dec.crc_errors
-            report.events = list(self._events)
-            report.max_free_slots = self._max_free_seen
+            finish()
             raise
 
-        report.wall_duration = self._clock() - t0
-        report.segments_sent = sent
-        report.crc_errors = self._dec.crc_errors
-        report.events = list(self._events)
-        report.max_free_slots = self._max_free_seen
-        return report
+        return finish()
+
+    def _abort_and_drain(self, report: RunReport, started: bool) -> None:
+        """Arret demande par l'operateur, puis attente d'un etat stable.
+
+        CE QUE CE BOUTON COUTE, ET POURQUOI IL N'Y A PAS DE « PAUSE »
+
+        Le firmware n'a pas de rampe de deceleration : `ABORT` pose un
+        `stopRequest` et l'interruption s'arrete a la FIN DU SEGMENT
+        COURANT (`segment_3axes.ino`, `finishRun`). Si ce segment
+        portait plus de `STOP_RATE_STEPS_S` (627 pas/s), la coupure se
+        fait a vitesse non nulle : l'inertie du rotor depasse le couple
+        de maintien, des pas sont perdus sans qu'on sache combien, et le
+        firmware passe en ALARM. Une trajectoire en regime tourne a
+        ~13 900 pas/s, soit vingt fois le seuil.
+
+        Autrement dit : en marche, l'arret rend presque toujours la
+        position INCONNUE. C'est le comportement voulu -- mieux vaut un
+        ALARM franc qu'une position qu'on croit connaitre -- mais c'est
+        aussi pourquoi `HOLD` n'est pas cable ici : il s'arrete au meme
+        endroit, avec le meme critere, donc il ne met pas en pause, il
+        perd l'origine en pretendant mettre en pause.
+
+        `end_state` porte la reponse a la seule question qui compte
+        apres coup : faut-il reposer le zero (ALARM) ou non (READY).
+        """
+        report.aborted = True
+
+        if not started:
+            # Rien ne bouge encore : le firmware refuserait ABORT, qu'il
+            # n'accepte qu'en RUNNING ou HOLD. Le buffer deja rempli est
+            # jete, et la position reste exacte -- c'est le seul arret
+            # qui ne coute rien.
+            try:
+                self._wait(
+                    lambda: not self._outstanding,
+                    "acquittement avant l'abandon",
+                    fatal_events=STREAM_FATAL_EVENTS,
+                )
+                self.flush()
+            except RobotError:
+                pass
+            return
+
+        try:
+            self._send(MsgType.ABORT, pack_abort(StopMode.DECELERATE))
+        except RobotError:  # pragma: no cover - le port vient de mourir
+            return
+
+        # On ne leve pas sur un evenement fatal pendant cette attente :
+        # on est deja en train de s'arreter, et un BUFFER_UNDERRUN qui
+        # arrive parce qu'on a cesse d'alimenter serait un diagnostic
+        # faux colle sur une manoeuvre voulue.
+        deadline = self._clock() + max(2.0, 4.0 * self.timeout_s)
+        while self._state not in (State.READY, State.IDLE, State.ALARM):
+            self.pump()
+            if self._clock() > deadline:
+                return
+            if self._clock() - self._last_tx > self._keepalive_s:
+                self._send(MsgType.PING)
+            if self._poll_sleep:
+                time.sleep(self._poll_sleep)
 
     def _check_before_run(self, program: StepProgram) -> None:
         """Les trois verifications qui evitent d'executer n'importe quoi."""
@@ -660,9 +830,24 @@ class RobotClient:
             "fausse. On s'arrete en decelerant ; la position reste connue."
         )
 
-    def _wait_until_done(self, program: StepProgram, report: RunReport) -> None:
+    def _wait_until_done(
+        self,
+        program: StepProgram,
+        report: RunReport,
+        control: Callable[[], str | None] | None = None,
+    ) -> bool:
+        """Attend la fin du mouvement. Rend True si l'arret a ete demande.
+
+        C'est ici que le bouton d'arret sert le plus : une fois tous les
+        segments emis, la boucle de `run()` ne repasse plus, et le
+        robot peut avoir encore une seconde entiere de buffer a jouer.
+        """
         deadline = self._clock() + program.duration + max(5.0, 4.0 * self.timeout_s)
         while self._state is not State.READY:
+            if control is not None and control() == "abort":
+                self._abort_and_drain(report, started=True)
+                return True
+
             self.pump()
             self._raise_if_fault(STREAM_FATAL_EVENTS)
 
@@ -676,6 +861,7 @@ class RobotClient:
                 )
             if self._poll_sleep:
                 time.sleep(self._poll_sleep)
+        return False
 
     def _safe_stop(self) -> None:
         """Tentative d'arret propre apres une panne. Ne leve jamais.

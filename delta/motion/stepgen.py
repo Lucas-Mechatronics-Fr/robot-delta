@@ -127,6 +127,23 @@ class StepProgram:
         """Octets qui partiront sur le port serie (13 par segment)."""
         return self.n_segments * (8 + frame_overhead)
 
+    def step_span(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """Position en pas la plus BASSE et la plus HAUTE de chaque axe.
+
+        Sur toute la trajectoire, pas seulement aux deux bouts : un
+        chemin peut passer sous une butee et revenir, et les extremites
+        n'en diraient rien.
+        """
+        pos = list(self.start_steps)
+        bas = list(self.start_steps)
+        haut = list(self.start_steps)
+        for seg in self.segments:
+            for i, d in enumerate(seg.deltas):
+                pos[i] += d
+                bas[i] = min(bas[i], pos[i])
+                haut[i] = max(haut[i], pos[i])
+        return tuple(bas), tuple(haut)
+
 
 def joint_steps(thetas: np.ndarray, der: Derived) -> np.ndarray:
     """Angles absolus (rad) -> positions absolues en pas. (M, N) int64.
@@ -156,6 +173,55 @@ def joint_step_limits(der: Derived) -> tuple[np.ndarray, np.ndarray]:
         np.vstack([der.angle_min_rad, der.angle_max_rad]), der
     )
     return bounds.min(axis=0), bounds.max(axis=0)
+
+
+def check_step_limits(
+    program: StepProgram, cfg: RobotConfig, der: Derived
+) -> list[str]:
+    """Verifie qu'un programme reste dans les butees. Rend les depassements.
+
+    POURQUOI CETTE GARDE EXISTE ALORS QUE LE PLANIFICATEUR A DEJA
+    VERIFIE LE VOLUME DE TRAVAIL
+
+    Elle ne verifie pas la meme chose, et pas dans la meme unite. Le
+    planificateur travaille en angles, sur les POINTS DE PASSAGE, avec
+    la marge `workspace.angle_margin`. Ici on compte les PAS -- ceux-la
+    memes que le firmware comptera -- sur TOUTE la trajectoire, arrondis
+    de coins compris, et on les compare aux butees dures `angle_min` /
+    `angle_max`.
+
+    Trois choses passent le premier controle et pas celui-ci : un
+    arrondi de coin qui deborde entre deux points pourtant valides, un
+    reglage change en direct depuis le viewer (marge reduite, volume
+    elargi), et une conversion en pas qui ne dirait pas la meme chose
+    que la conversion en angles. C'est le dernier controle avant que des
+    increments partent sur le port, et le seul qui parle la langue du
+    firmware.
+
+    Ce qu'elle ne peut PAS rattraper, et qu'il ne faut pas lui preter :
+    un zero declare au mauvais endroit. Les pas d'un programme se
+    comptent dans le repere de la configuration ; si l'operateur pose
+    l'origine avec les bras ailleurs que sur leurs reperes, les memes
+    nombres designent un autre endroit physique, et rien ici ne le voit.
+    Seul l'oeil, au moment de poser le zero, protege de ca.
+
+    Rend une liste de lignes lisibles, vide si tout passe. Une liste
+    plutot qu'une exception : l'appelant decide s'il refuse (viewer,
+    console) ou s'il force, et il affiche le detail tel quel.
+    """
+    bas, haut = program.step_span()
+    step_min, step_max = joint_step_limits(der)
+    lignes = []
+    for i in range(len(bas)):
+        if bas[i] < step_min[i] or haut[i] > step_max[i]:
+            lignes.append(
+                f"{cfg.axes[i].name} parcourt "
+                f"{steps_to_deg(bas[i], i, der):+.2f} a "
+                f"{steps_to_deg(haut[i], i, der):+.2f} deg "
+                f"(butees {cfg.axes[i].angle_min:+.1f} / "
+                f"{cfg.axes[i].angle_max:+.1f})"
+            )
+    return lignes
 
 
 def steps_to_deg(steps: float, axis: int, der: Derived) -> float:

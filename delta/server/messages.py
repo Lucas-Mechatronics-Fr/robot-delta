@@ -33,7 +33,13 @@ from pydantic import ValidationError
 from ..config.derived import Derived, derive
 from ..config.schema import RobotConfig
 from ..kinematics import DeltaKinematics, check_point, reach_envelope
-from ..motion import PlanningError, plan_waypoints
+from ..motion import (
+    PlanningError,
+    check_step_limits,
+    plan_waypoints,
+    to_steps,
+)
+from .pilot import Pilot
 
 # Le pick-and-place de reference du projet (tache 1.5, redefini le
 # 2026-08-10 apres le gel de la geometrie). Meme liste que le defaut de
@@ -81,6 +87,10 @@ class Waypoint:
         return {"x": self.x, "y": self.y, "z": self.z, "stop": self.stop}
 
 
+def _notice(level: str, message: str) -> dict:
+    return {"type": "notice", "level": level, "message": message}
+
+
 def _round(a: np.ndarray, n: int) -> list:
     """Arrondit avant serialisation.
 
@@ -103,6 +113,7 @@ class Session:
         cfg: RobotConfig,
         der: Derived | None = None,
         waypoints: list[Waypoint] | None = None,
+        pilot: Pilot | None = None,
     ) -> None:
         if cfg.kind != "delta":
             raise ValueError(
@@ -114,18 +125,36 @@ class Session:
         self.waypoints: list[Waypoint] = waypoints or [
             Waypoint(*p) for p in DEFAULT_WAYPOINTS
         ]
+        # Le pilote est PARTAGE par tous les onglets et survit a leur
+        # fermeture : il possede le port serie, et refermer le port
+        # redemarre l'Uno, donc efface l'origine posee (voir pilot.py).
+        # Un onglet recharge doit retrouver la machine ou il l'a laissee.
+        self.pilot = pilot
+        # La derniere planification reussie. C'est ELLE qu'on envoie au
+        # robot -- pas une replanification faite au moment du clic. Ce
+        # que l'ecran montre et ce que la machine execute doivent etre
+        # le meme objet, sinon la promesse du projet devient une
+        # coincidence bien entretenue.
+        self._last_result = None
 
     # ------------------------------------------------------------------
     # Sortant
     # ------------------------------------------------------------------
     def hello(self) -> list[dict]:
         """Ce qui part a la connexion : de quoi tout dessiner."""
-        return [
+        out = [
             self.config_message(),
             self.workspace_message(),
             self.assets_message(),
             self.plan_message(),
         ]
+        if self.pilot is not None:
+            # L'etat du robot fait partie de « de quoi tout dessiner » :
+            # un onglet recharge en pleine mise en service doit retrouver
+            # la liaison ouverte et l'origine posee, pas un panneau vide
+            # qui invite a tout recommencer.
+            out.append(self.pilot.state_message())
+        return out
 
     def config_message(self) -> dict:
         cfg, der = self.cfg, self.der
@@ -213,6 +242,11 @@ class Session:
 
     def plan_message(self) -> dict:
         """Replanifie, et rend soit la trajectoire, soit l'erreur lisible."""
+        # Oublie AVANT de replanifier, pas seulement en cas d'echec :
+        # garder l'ancien plan pendant qu'une saisie est fautive
+        # laisserait le bouton « envoyer » actif sur une trajectoire que
+        # l'ecran ne montre plus.
+        self._last_result = None
         pts = np.array([[w.x, w.y, w.z] for w in self.waypoints], dtype=float)
         if len(pts) < 2:
             return {
@@ -238,8 +272,10 @@ class Session:
         try:
             result = plan_waypoints(self.kin, pts, self.cfg, self.der, stop_at=stop_at)
         except PlanningError as exc:
+            self._last_result = None
             return {"type": "plan_error", "message": str(exc), "index": None}
 
+        self._last_result = result
         return self._trajectory_message(result)
 
     def _trajectory_message(self, result) -> dict:
@@ -324,20 +360,7 @@ class Session:
             return self._set_param(msg.get("path"), msg.get("value"))
 
         if kind == "robot_cmd":
-            # Cable volontairement en refus explicite plutot qu'en
-            # silence : le pilotage depuis le viewer suppose le firmware
-            # 3 axes (phase 7), qui n'existe pas. Dire pourquoi, et par
-            # ou passer en attendant, vaut mieux qu'un bouton mort.
-            return [{
-                "type": "notice",
-                "level": "warn",
-                "message": (
-                    f"commande robot « {msg.get('command')} » non cablee : le viewer "
-                    "ne pilote pas encore (etape 7 du plan de migration, bloquee par "
-                    "le firmware 3 axes). En attendant : delta run --fake, ou "
-                    "delta run --port COM5 quand le firmware existera."
-                ),
-            }]
+            return self._robot_cmd(msg)
 
         return [{
             "type": "notice",
@@ -376,7 +399,134 @@ class Session:
         self.waypoints = parsed
         return [self.plan_message()]
 
+    # ------------------------------------------------------------------
+    # Le robot
+    # ------------------------------------------------------------------
+
+    def _robot_cmd(self, msg: dict) -> list[dict]:
+        """Une intention de pilotage -> une commande deposee au pilote.
+
+        La regle du viewer vaut ici comme ailleurs : il envoie des
+        intentions, jamais des pas. « lance » ne porte ni segment ni
+        duree -- c'est cette methode qui va chercher la DERNIERE
+        planification affichee et la convertit, pour que la machine
+        execute exactement ce que l'ecran montre.
+
+        Rien ne bloque : le pilote a son fil, et ses reponses arrivent
+        plus tard par sa file (voir `app.py`). Ce qui part d'ici n'est
+        qu'un accuse de reception ou un refus.
+        """
+        command = msg.get("command")
+        if self.pilot is None:
+            return [_notice(
+                "error",
+                "aucun pilote : ce serveur a ete demarre sans lien robot.",
+            )]
+
+        if command in ("list_ports", "disconnect", "abort"):
+            self.pilot.submit(command)
+            return []
+
+        if command == "connect":
+            self.pilot.submit(
+                "connect",
+                port=msg.get("port"),
+                fake=bool(msg.get("fake", False)),
+            )
+            return []
+
+        if command == "motors":
+            self.pilot.submit("motors", on=bool(msg.get("on", False)))
+            return []
+
+        if command == "jog":
+            self.pilot.submit(
+                "jog",
+                axis=int(msg.get("axis", 0)),
+                steps=int(msg.get("steps", 0)),
+                rate=int(msg.get("rate", 400)),
+            )
+            return []
+
+        if command == "zero":
+            self.pilot.submit("zero", deg=float(msg.get("deg", 0.0)))
+            return []
+
+        if command == "run":
+            return self._robot_run(msg)
+
+        return [_notice("error", f"commande robot inconnue : {command!r}")]
+
+    def _robot_run(self, msg: dict) -> list[dict]:
+        """Convertit le plan AFFICHE en pas, verifie, et depose la course."""
+        assert self.pilot is not None
+        if self._last_result is None:
+            return [_notice(
+                "error",
+                "aucune trajectoire valide a envoyer : corrige les points "
+                "de passage d'abord.",
+            )]
+        state = self.pilot.state_message()
+        if not state["connected"]:
+            return [_notice("error", "aucun robot connecte")]
+        if state["busy"]:
+            return [_notice("warn", f"deja en cours : {state['busy']}")]
+
+        speed = float(msg.get("speed", 0.2))
+        if not 0.0 < speed <= 1.0:
+            return [_notice("error", f"vitesse {speed:g} hors de ]0 ; 1]")]
+
+        try:
+            prog = to_steps(self._last_result.trajectory, self.cfg, self.der,
+                            speed=speed)
+        except PlanningError as exc:
+            return [_notice("error", f"conversion en pas impossible : {exc}")]
+
+        # Dernier controle avant que des increments partent sur le
+        # port : les PAS, sur toute la trajectoire, contre les butees
+        # dures. Ce que le planificateur laisse passer et que celui-ci
+        # attrape est detaille dans `check_step_limits`. Meme garde et
+        # meme code que `tools/jog_console.py`.
+        hors = check_step_limits(prog, self.cfg, self.der)
+        if hors and not msg.get("force"):
+            return [_notice(
+                "error",
+                "REFUSE : la trajectoire sort des butees.\n  "
+                + "\n  ".join(hors)
+                + "\nLe zero declare n'est probablement pas celui que la "
+                  "configuration suppose.",
+            )]
+
+        # L'approche n'est PAS calculee ici : elle depend de la position
+        # courante, qui n'a de valeur sure que sur le fil du pilote. Des
+        # commandes peuvent encore etre en file entre ce clic et le
+        # depart (un jog, une pose d'origine), et une approche batie sur
+        # la position d'avant partirait d'un ailleurs.
+        self.pilot.submit("run", program=prog, speed=speed)
+        return [_notice(
+            "info",
+            f"lance a la vitesse {speed:g} : {prog.n_segments} segments, "
+            f"{prog.duration:.2f} s, pointe {prog.peak_rate:,.0f} pas/s",
+        )]
+
     def _set_param(self, path: str | None, value: Any) -> list[dict]:
+        # Toucher a la geometrie pendant qu'une machine est branchee
+        # change la trajectoire sous les pieds de l'operateur, alors
+        # qu'un zero vient d'etre pose a la main sur des reperes
+        # physiques. On refuse, en disant quoi faire.
+        if (
+            self.pilot is not None
+            and self.pilot.connected
+            and isinstance(path, str)
+            and path.split(".", 1)[0] in ("geometry", "workspace")
+        ):
+            return [_notice(
+                "error",
+                f"{path} : la geometrie ne se modifie pas robot branche. "
+                "Deconnecte d'abord -- le zero pose a la main se rapporte "
+                "a des reperes physiques que ce reglage deplacerait.",
+            )]
+
         if path not in EDITABLE_PARAMS:
             return [{
                 "type": "notice",

@@ -9,7 +9,7 @@ Quatre croquis sont **vivants**. Les six autres sont dans [`_archive/`](_archive
 | `test_vitesse_accel_encodeur_delta/` | **le banc 1 axe.** Vitesse, accélération, et depuis le 2026-08-09 les essais sous charge (couple, va-et-vient, balayage d'accélération) | [3.9](../documentations/notes/3.9-vitesse-max-encodeur.md), [3.10](../documentations/notes/3.10-couple-utilisable-banc-charge.md), [3.11](../documentations/notes/3.11-acceleration-max-sous-charge.md) |
 | `stream_position_as5147u/` | streaming de la position encodeur, utilisé par `tools/capture_position.py` | [3.8](../documentations/notes/3.8-encodeur-cnc-shield.md) |
 | `jog_3axes/` | **la mise en service du delta 3 axes.** Sous-ensemble du protocole de la doc 05 : `PING`, `GET_INFO`, `GET_STATUS`, `MOTORS`, `JOG`, `SET_POS`. Piloté par `tools/jog_console.py` (jog axe par axe, zéro posé à la main, `g x,y,z`). **`SEGMENT` et `START` sont refusés** : `delta run` ne fonctionne pas contre lui, c'est voulu | [05](../documentations/architecture/05-communication-robot.md) |
-| `segment_3axes/` | **la trajectoire, phase 7.** Surensemble de `jog_3axes` : il ajoute `SEGMENT`, `START`, `ABORT`, `HOLD`, `RESUME`, `FLUSH`, un buffer de 32 segments et un générateur de pas Bresenham 3D sur interruption de Timer1. C'est lui que `delta run` attend. `HOME` et `GRIPPER` restent refusés (pas de fins de course montées, pas d'électro-aimant câblé) | [05](../documentations/architecture/05-communication-robot.md) |
+| `segment_3axes/` | **la trajectoire, phase 7** (0.7). Surensemble de `jog_3axes` : il ajoute `SEGMENT`, `START`, `ABORT`, `HOLD`, `RESUME`, `FLUSH`, un buffer de 32 segments et un générateur de pas Bresenham 3D sur interruption de Timer1. C'est lui que `delta run` attend. `HOME` et `GRIPPER` restent refusés (pas de fins de course montées, pas d'électro-aimant câblé). Son bloc jog est un **portage de `jog_3axes` 0.6** — à garder identique | [05](../documentations/architecture/05-communication-robot.md) |
 
 ## Pilotage depuis le PC
 
@@ -44,13 +44,14 @@ Ils sont conservés plutôt que supprimés parce qu'ils documentent un chemin de
 le cœur AVR est installé :
 
 ```
-"$LOCALAPPDATA/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"     compile --fqbn arduino:avr:uno --warnings all Firmware/segment_3axes
+CLI="$LOCALAPPDATA/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
+"$CLI" compile --fqbn arduino:avr:uno --warnings all Firmware/segment_3axes
 ```
 
 Le rapport donne l'occupation flash **et RAM** — c'est la seconde qui compte
 sur un Uno, où le buffer de 32 segments (256 o) et les tampons série tiennent
-dans 2 Ko. `segment_3axes` au 2026-09-03 : 7 114 o de flash (22 %), 685 o de
-RAM (33 %).
+dans 2 Ko. `segment_3axes` 0.7 au 2026-09-03 : 7 340 o de flash (22 %), 685 o
+de RAM (33 %), zéro avertissement du croquis.
 
 Compiler ne suffit pas. Ce qui casse dans un générateur de pas n'est pas la
 syntaxe mais l'**arithmétique entière**, que le compilateur ne voit pas non

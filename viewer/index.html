@@ -44,8 +44,13 @@
   }
 
   #top { display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
-  #stage { position: relative; min-width: 0; }
-  #view { display: block; width: 100%; height: 100%; }
+  #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  /* Meme piege que les graphes, et il ne se voyait qu'en tres large :
+     un canevas dans le flux, sans hauteur definie a resoudre, prend sa
+     proportion intrinseque de 2:1. Sur un ecran de 3440 de large,
+     #stage fait 3036, donc le canevas se donnait 1518 de haut pour une
+     fenetre de 1348. Detache du flux, sa taille vient de #stage. */
+  #view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 
   #hud {
     position: absolute; left: 12px; top: 12px; pointer-events: none;
@@ -108,6 +113,40 @@
   .bar { height: 4px; background: #12151a; border-radius: 2px; overflow: hidden; margin: 2px 0 6px; }
   .bar > i { display: block; height: 100%; background: var(--accent); }
 
+  /* --- panneau robot --------------------------------------------- */
+  #robot select, #robot input[type=number] {
+    background: #12151a; color: var(--text); border: 1px solid var(--line);
+    border-radius: 3px; padding: 3px 4px; font: inherit;
+  }
+  #robot select { flex: 1; min-width: 0; }
+  #robot input[type=number] { width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+  #robot fieldset { border: 0; margin: 0; padding: 0; }
+  #robot fieldset[disabled] { opacity: .45; }
+  #robot .dim { color: var(--dim); font-size: 11px; }
+  #robot .chk { display: flex; align-items: center; gap: 5px; color: var(--dim); margin-top: 6px; }
+  #robot .v.ok { color: var(--ok); }
+  #robot .v.warn { color: var(--warn); }
+  #robot .v.bad { color: var(--bad); }
+  #robot .note {
+    color: var(--dim); font-size: 11px; margin: 8px 0 4px;
+    border-left: 2px solid var(--line); padding-left: 7px;
+  }
+  .badge {
+    border-radius: 3px; padding: 2px 7px; font-size: 11px; font-weight: 600;
+    letter-spacing: .04em;
+  }
+  .badge.off { background: #232a34; color: var(--dim); }
+  .badge.ok { background: #17351f; color: var(--ok); }
+  .badge.warn { background: #3a301a; color: var(--warn); }
+  .badge.bad { background: #3a1d1d; color: var(--bad); }
+  button.act.stop {
+    width: 100%; margin-top: 8px; background: #4a1c1c; border-color: #7f2d2d;
+    color: #ffc9c9; font-weight: 600; letter-spacing: .06em;
+  }
+  button.act.stop:hover { background: var(--bad); border-color: var(--bad); color: #1a0606; }
+  button.act:disabled { opacity: .4; cursor: default; }
+  button.act:disabled:hover { border-color: var(--line); }
+
   #msg { margin-top: 10px; padding: 8px 10px; border-radius: 4px; display: none; white-space: pre-wrap; }
   #msg.err { display: block; background: #3a1d1d; border: 1px solid #7f2d2d; color: #ffc9c9; }
   #msg.warn { display: block; background: #3a301a; border: 1px solid #7a5f22; color: #ffe2a8; }
@@ -120,12 +159,28 @@
   }
   #params .name { color: var(--dim); }
 
+  /*
+    Les DEUX lignes sont declarees, et ce n'est pas cosmetique.
+    Sans `grid-template-rows`, elles sont implicites donc `auto` : la
+    hauteur d'une ligne auto n'est pas definie, `height: 100%` sur le
+    canevas ne se resout pas, et il retombe alors sur son RATIO
+    INTRINSEQUE de 2:1 (300x150). Sa hauteur suivait donc la LARGEUR de
+    la fenetre -- 474 px de haut sur un ecran de 1920 -- et poussait la
+    barre de transport 286 px sous le bas de l'ecran. Invisible en
+    petite fenetre, spectaculaire en plein ecran.
+  */
   #bottom {
     border-top: 1px solid var(--line); background: var(--panel);
-    display: grid; grid-template-columns: 1fr 1fr; gap: 1px; height: 190px;
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto;
+    gap: 1px; height: 190px;
   }
-  .chart { position: relative; background: var(--panel); }
-  .chart canvas { display: block; width: 100%; height: 100%; }
+  /* `min-height: 0` : sans lui un element de grille refuse de descendre
+     sous la taille de son contenu, et la ligne `1fr` serait ignoree. */
+  .chart { position: relative; background: var(--panel); min-height: 0; overflow: hidden; }
+  /* Detache du flux : la taille vient alors de `.chart` (position:
+     relative), qui est definie. Un canevas dans le flux impose sa
+     proportion des qu'on lui laisse le choix. */
+  .chart canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
   .chart .title {
     position: absolute; left: 10px; top: 6px; font-size: 11px; color: var(--dim);
     text-transform: uppercase; letter-spacing: .08em; pointer-events: none;
@@ -183,6 +238,72 @@
 
     <h2>Résultat</h2>
     <div id="readout"></div>
+
+    <h2>Robot</h2>
+    <div id="robot">
+      <div class="row">
+        <span id="rbState" class="badge off">hors ligne</span>
+        <span id="rbDescr" class="dim"></span>
+      </div>
+
+      <div class="row">
+        <select id="rbPort"><option value="">— aucun port —</option></select>
+        <button class="act" id="rbRefresh" title="relire la liste des ports">⟳</button>
+        <button class="act" id="rbConnect">connecter</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="rbFake"> faux robot (sans matériel)</label>
+
+      <fieldset id="rbLive" disabled>
+        <div class="kv">
+          <span class="k">moteurs</span><span class="v dim" id="rbMotors">—</span>
+        </div>
+        <div class="row">
+          <button class="act idleOnly" id="rbMotorsOn">moteurs ON</button>
+          <button class="act idleOnly" id="rbMotorsOff">moteurs OFF</button>
+        </div>
+
+        <div class="kv"><span class="k">position</span><span class="v" id="rbPos">—</span></div>
+        <div class="kv"><span class="k">angles</span><span class="v" id="rbDeg">—</span></div>
+
+        <div class="row">
+          <span class="dim">axe</span>
+          <button class="act ax idleOnly" data-axis="0">1</button>
+          <button class="act ax idleOnly" data-axis="1">2</button>
+          <button class="act ax idleOnly" data-axis="2">3</button>
+          <button class="act idleOnly" id="rbMinus">−</button>
+          <input type="number" id="rbIncr" value="100" step="10" min="1" title="incrément, en pas">
+          <button class="act idleOnly" id="rbPlus">+</button>
+          <input type="number" id="rbRate" value="800" step="100" min="1" title="cadence, en pas/s">
+          <span class="dim">pas/s</span>
+        </div>
+
+        <div class="row">
+          <button class="act idleOnly" id="rbZero">déclarer l'origine ici</button>
+          <input type="number" id="rbZeroDeg" value="0" step="1" title="angle déclaré, en degrés">
+          <span class="dim">°</span>
+        </div>
+
+        <div class="row">
+          <button class="act primary" id="rbRun">▶ envoyer au robot</button>
+          <input type="range" id="rbSpeed" min="0.1" max="1" step="0.1" value="0.2" style="width:90px">
+          <span id="rbSpeedLabel">0,2 ×</span>
+        </div>
+
+        <button class="act stop" id="rbAbort">■ ARRÊT</button>
+        <div class="note">
+          Pas de pause : le firmware s'arrête à la fin du segment courant, et
+          au-dessus de 627 pas/s il passe en <b>ALARM</b> — l'origine est alors
+          à reposer. L'arrêt est un bouton d'urgence, pas une pause.
+        </div>
+
+        <div id="rbProgress" hidden></div>
+        <div id="rbReport"></div>
+
+        <div class="row">
+          <button class="act idleOnly" id="rbDisconnect">déconnecter</button>
+        </div>
+      </fieldset>
+    </div>
 
     <h2>Réglages en direct</h2>
     <div id="params"></div>

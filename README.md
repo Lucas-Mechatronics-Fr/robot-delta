@@ -25,7 +25,7 @@ delta check  configs/delta_v1.yaml     # valide la config, affiche les valeurs d
 delta torque configs/delta_v1.yaml     # bilan de couple par axe (tâche 1.8)
 delta plan   configs/delta_v1.yaml     # temps de cycle + ce qui bride, et où (tâche 1.7)
 delta run    configs/delta_v1.yaml --fake --approach    # rejoue contre le robot simulé
-pytest                                 # 226 tests
+pytest                                 # 263 tests
 
 pip install -e .[viewer]               # fastapi, uvicorn, websockets
 python tools/fetch_three.py            # dépose Three.js en local, une fois
@@ -39,15 +39,17 @@ delta sim    configs/delta_v1.yaml     # viewer 3D → http://127.0.0.1:8000
 | `delta/dynamics/` | bilan de couple — dimensionnement seul, hors pipeline |
 | `delta/motion/` | chemin, limites σ_max(s), profil temporel, échantillonnage, export en pas |
 | `delta/robot/` | protocole série + CRC, robot simulé, client avec contrôle de flux, port réel |
-| `delta/server/` | HTTP + WebSocket pour le viewer ; `messages.py` porte toute la logique |
-| `viewer/` | Three.js local — robot procédural, points de passage, lecture à l'horloge murale |
+| `delta/server/` | HTTP + WebSocket pour le viewer ; `messages.py` porte toute la logique, `pilot.py` possède le port série |
+| `viewer/` | Three.js local — robot procédural, points de passage, lecture à l'horloge murale, **pilotage de la machine** |
 | `configs/` | `delta_v1.yaml` (robot cible), `delta_bench_1axis.yaml` (banc) |
 
 **Vérifications qui comptent :** aller-retour IK→FK à 2,5·10⁻¹³ mm · non-régression exacte contre la cinématique d'origine · jacobien analytique = différences finies · parité Python/JavaScript à 2,1·10⁻¹³ ° sur 859 points · streaming éprouvé contre `fake.py` avec injection de fin de course, segment perdu, `ACK` abîmé et assèchement de buffer.
 
 ### Ce qui n'existe pas encore
 
-Firmware 3 axes (phase 7), CAO (phase 4), et les deux morceaux de logiciel qui en dépendent : le chargement des modèles GLTF dans le viewer, et l'exécution sur le robot réel (tâche 8.4). Le côté PC de cette dernière est écrit et testé — il attend seulement un firmware en face.
+Trois manques, tous matériels ou dépendants du matériel. **Les fins de course** ne sont pas montées (tâches 4.6 / 6.2) : sans elles, pas de homing, donc l'origine se pose à la main au jog et se perd à chaque ouverture du port série — `HOME` est refusé par le firmware. **L'arrêt d'urgence ne coupe pas la puissance** (tâche 6.3) : il est câblé sur RST, il redémarre l'Uno. **La pince n'existe pas** (phase 10) : `GRIPPER` est refusé, faute d'électro-aimant câblé. Côté logiciel, il manque l'export GLTF des pièces (la CAO vit sous Onshape, hors dépôt) et donc le chargement des modèles dans le viewer, et la garde d'angle embarquée dans le firmware (tâche 7.6, aujourd'hui assurée côté PC seulement).
+
+**Ce qui a changé depuis :** le firmware de trajectoire existe (`Firmware/segment_3axes` 0.7) et le pick-and-place de référence tourne sur la machine assemblée à vitesse pleine (tâche 8.4, 2026-09-03). Depuis le 2026-09-04, il se lance **depuis le viewer** : poser ses points, cliquer « envoyer » (tâche 14.6). Le panneau porte aussi le jog et la pose de l'origine, parce que tout doit tenir dans une seule ouverture de port — l'ouvrir redémarre l'Uno et efface l'origine posée à la main.
 
 ---
 
@@ -86,7 +88,7 @@ Les 11 questions d'architecture sont tranchées. Une seule garde une part ouvert
 |---|---|---|
 | Q6 | Arrêt d'urgence | le principe est acté (champignon coupant le 12 V) ; le calibre du contact attend la mesure du courant réel des 3 moteurs (tâche 2.5) |
 
-Ce qui bloque le projet n'est plus une décision, mais du travail : **CAO (phase 4)** et **firmware 3 axes (phase 7)**.
+Ce qui bloque le projet n'est plus une décision, ni même la CAO ou le firmware — la machine est assemblée et rejoue une trajectoire complète. Ce sont **les fins de course** (4.6 / 6.2), qui commandent le homing et le zéro machine, et **la chaîne d'arrêt d'urgence** (6.3), qui commande la suite : plus la machine va vite, plus l'absence de coupure de puissance coûte cher.
 
 ---
 

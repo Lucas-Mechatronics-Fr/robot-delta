@@ -19,6 +19,12 @@ qu'elle est censee refuser.
 D'ou cette console : UNE ouverture de port, UNE session. Le zero pose
 au debut reste valable pour tous les jogs qui suivent.
 
+C'est aussi pour cette raison que `traj` vit ici et pas seulement dans
+`delta run` : lancer une trajectoire depuis un autre processus rouvre le
+port, donc redemarre la carte, donc relache les moteurs AVANT qu'on ait
+declare l'origine. Verifie le 2026-09-03 : ouvrir sans armer DTR ne
+l'evite pas, la carte repond `BOOT` dans les deux cas.
+
 Usage :
     python tools/jog_console.py configs/delta_v1.yaml --port COM5
     python tools/jog_console.py configs/delta_v1.yaml --fake
@@ -44,7 +50,6 @@ from delta.motion import (                                 # noqa: E402
     joint_steps,
     steps_to_deg,
 )
-from delta.robot import FLAG_JOG_ACTIVE                    # noqa: E402
 
 AIDE = """
   1 2 3        choisir l'axe courant
@@ -52,6 +57,8 @@ AIDE = """
   <entier>     deplacer de ce nombre de pas (signe)
   g x,y,z      aller a cette position cartesienne (mm) -- voir plus bas
   h            revenir au zero (0 pas sur les 3 axes)
+  traj [v]     rejouer la trajectoire de reference (defaut v=0.2)
+               -- demande SEGMENT/START, donc segment_3axes 0.7
   p <n>        regler l'increment (pas)
   v <n>        regler la cadence (pas/s)
   t <n>        regler la tranche du goto (pas, defaut 100)
@@ -321,41 +328,19 @@ def _plancher(pas, rate):
 def _attendre_arret(client, plancher=0.0, timeout_s=30.0):
     """Rend la main quand l'axe a REELLEMENT fini de bouger.
 
-    Un jog laisse le firmware en IDLE pendant tout le mouvement : la
-    machine d'etat ne distingue pas « a l'arret » de « en train de
-    jogger ». Sans cette attente, la console reaffiche l'invite alors
-    que le bras tourne encore, et le `+` suivant se fait refuser par un
-    BAD_STATE incomprehensible.
+    Simple relais vers `RobotClient.wait_jog_done`, qui porte le
+    raisonnement complet. L'attente a demenage le 2026-09-04 : le
+    panneau robot du viewer (`delta/server/pilot.py`) en a besoin mot
+    pour mot, et deux copies d'une attente aussi subtile -- drapeau,
+    repli sur une duree plancher, distinction entre les deux -- auraient
+    fini par diverger sur la seule machine qui puisse les departager.
 
-    Deux facons de savoir, et il en faut deux :
-
-    1. `FLAG_JOG_ACTIVE`, qui est la bonne reponse -- le firmware sait
-       exactement quand il a emis son dernier pas.
-    2. A defaut, la DUREE MINIMALE du mouvement, calculee ici.
-
-    Le repli n'est pas de la prudence gratuite. Un firmware anterieur au
-    drapeau renvoie un STATUS de meme taille avec `drapeaux = 0` : rien
-    ne distingue « aucun jog en cours » de « je ne sais pas repondre ».
-    Sans plancher de duree, on repart au premier sondage, on enchaine, et
-    le jog suivant se fait refuser -- panne d'autant plus deroutante que
-    le message incrimine l'etat IDLE, qui est justement le bon.
-
-    Rend `(etat, vu_actif)`. Le second terme dit si le drapeau a
-    reellement ete vu leve : sans lui, on est sorti sur le plancher de
-    duree, et le temps ecoule ne mesure que ce plancher -- surtout pas
-    le mouvement. Toute mesure batie dessus serait un chiffre invente.
+    Rend `(etat, vu_actif)`, inchange : sans `vu_actif`, on est sorti
+    sur le plancher de duree, et le temps ecoule ne mesure que ce
+    plancher. Toute mesure batie dessus serait un chiffre invente.
     """
-    debut = time.monotonic()
-    vu_actif = False
-    while time.monotonic() - debut < timeout_s:
-        st = client.get_status()
-        if st.flags & FLAG_JOG_ACTIVE:
-            vu_actif = True                      # le firmware sait repondre
-        elif vu_actif or time.monotonic() - debut >= plancher:
-            return st, vu_actif
-        time.sleep(JOG_SONDAGE_S)
-    raise TimeoutError(
-        f"le firmware signale un jog encore actif apres {timeout_s:.0f} s"
+    return client.wait_jog_done(
+        min_duration_s=plancher, timeout_s=timeout_s, poll_s=JOG_SONDAGE_S
     )
 
 
@@ -623,6 +608,123 @@ def _plan_goto(cfg, der, kin, depart, cible_pas, tranche):
     return tranches, poses, faute
 
 
+def _trajectoire(client, cfg, der, kin, vitesse, force):
+    """Planifie et rejoue une trajectoire, SANS relacher le port.
+
+    POURQUOI CETTE COMMANDE EXISTE ICI PLUTOT QUE DANS `delta run`
+
+    `delta run --zero-here` est un processus a lui seul : il ouvre le
+    port, donc fait basculer DTR, donc redemarre l'Uno, donc relache les
+    moteurs -- et les bras tombent AVANT qu'on ait declare l'origine. Le
+    zero est alors pose sur une position affaissee, et tout ce qui suit
+    raisonne dans un repere faux.
+
+    Verifie sur cette carte le 2026-09-03 : ouvrir sans armer DTR
+    (`dtr = False` pose avant `open()`) ne l'evite pas, la carte repond
+    `BOOT` dans les deux cas. Ce n'est donc pas contournable en logiciel.
+
+    Ici le port est deja ouvert depuis le debut de la session : le zero
+    pose avec `z` est encore valable, et c'est la seule facon d'enchainer
+    « je pose l'origine » et « je lance » sans reset entre les deux.
+    """
+    from delta.cli import DEFAULT_WAYPOINTS, _parse_waypoints
+    from delta.motion import (
+        PlanningError,
+        approach_program,
+        check_step_limits,
+        plan_waypoints,
+        to_steps,
+    )
+    from delta.robot import RobotError, State
+
+    try:
+        waypoints = _parse_waypoints(DEFAULT_WAYPOINTS)
+        resultat = plan_waypoints(kin, waypoints, cfg, der)
+        prog = to_steps(resultat.trajectory, cfg, der, speed=vitesse)
+    except PlanningError as exc:
+        print(f"  PLANIFICATION IMPOSSIBLE : {exc}")
+        return
+
+    st = client.get_status()
+    if st.state is not State.READY:
+        print(f"  robot en {st.state.name}, il faut etre en READY.")
+        print("  Pose l'origine avec `z` (les bras sur leur repere), ou")
+        print("  `Z <deg>` si le repere n'est pas a zero degre.")
+        return
+
+    ici = tuple(st.position[: len(prog.start_steps)])
+
+    # Les butees, sur TOUTE la trajectoire et pas seulement aux bouts,
+    # en PAS et non en angles (voir `check_step_limits`). Meme garde et
+    # meme code que le panneau robot du viewer -- une garde en double
+    # finit par ne plus proteger la meme chose des deux cotes.
+    hors = check_step_limits(prog, cfg, der)
+    if hors and not force:
+        print("  REFUSE : la trajectoire sort des butees")
+        for ligne in hors:
+            print(f"    {ligne}")
+        print("  Le zero declare n'est probablement pas celui que la config")
+        print("  suppose. `f` force, si tu sais ce que tu fais.")
+        return
+
+    approche = None
+    if ici != prog.start_steps:
+        approche = approach_program(ici, prog.start_steps, cfg, der, speed=vitesse)
+        # Meme garde de previsibilite que `delta run` : l'approche est un
+        # point-a-point assez long pour atteindre le plafond articulaire,
+        # alors que la trajectoire reste bridee par ses contraintes
+        # cartesiennes. Demander une vitesse 0.2 et voir le PREMIER
+        # mouvement partir a 1,7 fois la pointe de la trajectoire va
+        # contre l'intention du bouton.
+        if prog.peak_rate > 0.0 and approche.peak_rate > prog.peak_rate:
+            f = prog.peak_rate / approche.peak_rate
+            approche = approach_program(ici, prog.start_steps, cfg, der,
+                                        speed=max(vitesse * f, 1e-3))
+
+    print(f"\n  trajectoire : {prog.n_segments} segments, {prog.duration:.3f} s "
+          f"a la vitesse {vitesse:g}")
+    print(f"    pointe {prog.peak_rate:,.0f} pas/s "
+          f"({prog.peak_rate / der.steps_per_deg:.0f} deg/s)")
+    print(f"    depart {prog.start_steps} -> arrivee {prog.end_steps} pas")
+    if approche is not None:
+        print(f"  approche    : {ici} -> {prog.start_steps} pas, "
+              f"{approche.duration:.3f} s, pointe {approche.peak_rate:,.0f} pas/s")
+        deb = [abs(a - b) / der.steps_per_deg
+               for a, b in zip(ici, prog.start_steps)]
+        print("    debattement " + ", ".join(f"{d:.1f}" for d in deb) + " deg")
+    else:
+        print("  approche    : inutile, le robot est deja au depart")
+
+    try:
+        reponse = input("\n  lancer ? [o/N] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return
+    if reponse not in ("o", "oui", "y"):
+        print("  annule")
+        return
+
+    try:
+        if approche is not None:
+            client.run(approche)
+            print("  approche terminee")
+        rapport = client.run(prog)
+        st = client.get_status()
+        conforme = tuple(st.position) == tuple(prog.end_steps)
+        print(f"\n  OK - {rapport.segments_sent} segments en "
+              f"{rapport.wall_duration:.3f} s "
+              f"(annonce {rapport.planned_duration:.3f}, "
+              f"ecart {rapport.timing_error * 1000:+.0f} ms)")
+        print(f"  buffer mini {100 * rapport.min_occupancy:.0f} %, "
+              f"CRC {rapport.crc_errors}, etat {st.state.name}")
+        print(f"  position {st.position} pas "
+              f"({'conforme' if conforme else 'ECART'})")
+        print("  Position COMMANDEE : en boucle ouverte, seul le retour au")
+        print("  repere (`h`) dira si les moteurs ont vraiment suivi.")
+    except RobotError as exc:
+        print(f"\n  ARRET : {exc}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="console de jog interactive")
     ap.add_argument("config", help="chemin du fichier YAML")
@@ -877,6 +979,26 @@ def main(argv=None):
                 print("  retour au zero (0 pas sur les 3 axes)")
                 _rejoindre(client, cfg, der, kin, [0, 0, 0], rate, tranche,
                            groupe, force, step_min, step_max, axis)
+                continue
+
+            if tete == "traj":
+                if kin is None:
+                    print("  traj : cette configuration n'est pas un delta")
+                    continue
+                if not args.fake and fw < (0, 7):
+                    print("  traj : ce firmware ne connait pas SEGMENT/START.")
+                    print("  Flashe Firmware/segment_3axes (0.7 ou plus) --")
+                    print("  jog_3axes les refuse par un NAK, c'est voulu.")
+                    continue
+                try:
+                    vitesse = float(reste) if reste else 0.2
+                except ValueError:
+                    print("  usage : traj [vitesse 0..1]")
+                    continue
+                if not 0.0 < vitesse <= 1.0:
+                    print("  la vitesse doit etre dans ]0 ; 1]")
+                    continue
+                _trajectoire(client, cfg, der, kin, vitesse, force)
                 continue
 
             if tete == "+":

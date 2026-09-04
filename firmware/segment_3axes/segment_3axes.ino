@@ -110,11 +110,13 @@ static const uint8_t DIR_MASK    = (1 << 5) | (1 << 6) | (1 << 7);
 //
 // La numerotation majeur.mineur est UNE SEULE LIGNE pour tous les
 // croquis, pas une par croquis : c'est le seul numero que le PC voit,
-// il doit pouvoir en deduire ce qui est supporte. 0.6 et au-dela =
-// SEGMENT/START disponibles. En dessous, non.
+// il doit pouvoir en deduire ce qui est supporte.
 static const uint8_t PROTOCOL_VERSION = 1;
 static const uint8_t FW_MAJOR = 0;
-static const uint8_t FW_MINOR = 6;
+// 0.7 -- et pas 0.6 : la numerotation est UNE SEULE LIGNE pour tous les
+// croquis (c'est le seul numero que le PC voit), et jog_3axes occupe
+// deja la 0.6. 0.7 et au-dela = SEGMENT/START disponibles.
+static const uint8_t FW_MINOR = 7;
 static const uint8_t N_AXES = 3;
 
 // Doit correspondre a `io.buffer_slots` de la config, sinon la
@@ -422,16 +424,42 @@ static void armTimer(uint32_t us) {
   } else {
     pendingUs = 0;
   }
-  // Plancher : en dessous, l'echeance serait deja passee au moment ou
-  // l'on sort de l'interruption, et le timer ferait un tour complet
-  // avant de se redeclencher -- 32 ms de trou au lieu de 2 us.
-  if (us < 4) us = 4;
-  TCNT1 = 0;
-  OCR1A = (uint16_t)(us * 2UL - 1);      // 0,5 us par pas de compteur
-  // Ecriture DIRECTE, jamais |= : sur AVR un drapeau d'interruption se
-  // remet a zero en y ecrivant UN, donc un |= reecrit -- et donc efface
-  // -- tous les autres drapeaux leves du registre. Le piege classique.
-  TIFR1 = (1 << OCF1A);                  // on jette une echeance deja armee
+  // ON NE REMET PAS TCNT1 A ZERO -- et c'est le point important.
+  //
+  // En CTC, le compteur est remis a zero par le MATERIEL au moment du
+  // depassement. Quand l'ISR commence a s'executer, TCNT1 compte donc
+  // deja la latence d'entree (fin de l'instruction en cours, autre
+  // interruption en vol, prologue de l'ISR). L'ecraser reviendrait a
+  // JETER ce temps : chaque pas partirait avec ce retard, et le retard
+  // s'accumulerait a chaque pas. A 7 000 pas/s pour 5 us de latence,
+  // c'est 3,5 % de derive -- 36 ms sur une trajectoire d'une seconde,
+  // et un decalage qui grandit entre l'horaire du robot et celui que le
+  // planificateur a calcule.
+  //
+  // En la laissant courir, l'echeance devient ABSOLUE : un passage
+  // servi en retard est suivi d'un intervalle raccourci d'autant. C'est
+  // le meme principe que `m.nextStepUs += m.c` cote jog.
+  //
+  // Ce que ca NE corrige pas, et qu'il faut savoir : la regularite. Une
+  // echeance absolue rend la duree totale exacte MEME quand les
+  // intervalles sont irreguliers -- c'est precisement ce qui a rendu la
+  // panne de la 0.5 invisible pendant une seance entiere (voir l'en-tete
+  // de jog_3axes 0.6). Ici la gigue est structurellement faible parce
+  // que l'ISR ne fait qu'UNE ecriture de PORTD quel que soit le nombre
+  // d'axes dus ; ce n'est pas une mesure, c'est un argument de
+  // conception, et seul le materiel tranchera.
+  uint16_t ticks = (uint16_t)(us * 2UL);   // 0,5 us par pas de compteur
+  uint16_t now = TCNT1;
+
+  // Marge de securite : programmer OCR1A dans le passe ne declenche
+  // RIEN en CTC -- le compteur doit alors monter jusqu'a 0xFFFF et
+  // reboucler, soit 32 ms de trou au milieu d'un mouvement. On
+  // declenche au plus tot a la place.
+  if (ticks > (uint16_t)(now + 8)) {
+    OCR1A = (uint16_t)(ticks - 1);
+  } else {
+    OCR1A = (uint16_t)(now + 8);
+  }
 }
 
 // Intervalle jusqu'au pas suivant, en us.
@@ -587,9 +615,15 @@ static void armFirstSegment() {
   curLeft = 0;
   curIdleWait = false;
   pendingUs = 0;
-  TIFR1 = (1 << OCF1A);        // 1. on jette l'echeance en attente
-  loadNext();                  // 2. qui arme OCR1A sur le vrai segment
-  TIMSK1 |= (1 << OCIE1A);     // 3. et seulement la, on ouvre
+  // Depart de phase. C'est le SEUL endroit qui a le droit d'ecrire
+  // TCNT1 : ailleurs, l'ecraser jetterait la latence d'entree dans
+  // l'ISR au lieu de la rattraper (voir armTimer). Ici il n'y a rien a
+  // rattraper -- le compteur tourne librement depuis setup(), sa valeur
+  // ne veut rien dire, et le premier intervalle doit partir de zero.
+  TCNT1 = 0;                   // 1. origine du temps de la trajectoire
+  TIFR1 = (1 << OCF1A);        // 2. on jette l'echeance en attente
+  loadNext();                  // 3. qui arme OCR1A sur le vrai segment
+  TIMSK1 |= (1 << OCIE1A);     // 4. et seulement la, on ouvre
   SREG = sr;
 }
 
@@ -641,44 +675,111 @@ ISR(TIMER1_COMPA_vect) {
 }
 
 // ==================================================================
-//  Le jog (repris de jog_3axes 0.5, ordonnance par loop())
+//  Le jog -- porte de jog_3axes 0.6, ordonnance par loop()
+//
+//  ATTENTION : ce bloc est un PORTAGE, pas une reecriture. Il doit
+//  rester identique a `jog_3axes.ino` de meme version. Les segments et
+//  le jog ne tournent jamais ensemble (RUNNING refuse JOG), donc les
+//  deux generateurs de pas coexistent sans se gener -- mais ils se
+//  perimeraient l'un l'autre en silence si l'un des deux evoluait seul.
+//
+//  Ce que la 0.6 corrige, et pourquoi c'est le coeur du sujet : la 0.5
+//  servait les trois axes l'un APRES l'autre, chacun payant son
+//  impulsion et son calcul de delai avant que le suivant soit servi.
+//  L'axe servi en dernier arrivait ~28 us apres le premier pour une
+//  echeance IDENTIQUE, alors qu'a 12 545 pas/s l'intervalle nominal ne
+//  fait que 80 us. Mesure sur le delta assemble le 2026-09-03 : un axe
+//  seul a 12 545 est parfait, trois axes a la MEME cadence sautent.
+//  Seul le total d'impulsions change.
 // ==================================================================
-static void pulseJog(uint8_t axis) {
-  digitalWrite(STEP_PIN[axis], HIGH);
-  delayMicroseconds(3);
-  digitalWrite(STEP_PIN[axis], LOW);
-}
 
+// Borne du chemin rapide de `nextDelay`. Avec c < 16384 ET den < 16384
+// on a num = 2c + rest < 49152, donc aucun debordement d'uint16.
+//
+// Le 16 bits INCONDITIONNEL serait FAUX : c0 vaut
+// 0,676 x 2e6 x sqrt(rampe) / cadence, soit 191 000 us pour 4 000 pas
+// a 200 pas/s -- la cadence par defaut de la console.
+static const uint32_t SEUIL_16 = 16384UL;
+
+// Avance le delai du pas suivant. Trois regimes : montee, palier,
+// descente. La descente rejoue la meme suite a l'envers, indexee par
+// le nombre de pas restants -- c'est ce qui la rend exactement
+// symetrique de la montee sans avoir a memoriser quoi que ce soit.
 static void nextDelay(JogMove &m) {
   if (m.ramp == 0) return;                    // course trop courte
 
   uint32_t done = m.total - m.remaining;
   if (done <= m.ramp && m.c > m.cmin) {
     m.n++;
-    uint32_t num = 2 * m.c + m.rest;
     uint32_t den = 4 * m.n + 1;
-    m.c -= num / den;
-    m.rest = num % den;
+    if (m.c < SEUIL_16 && den < SEUIL_16) {
+      // `2u * c16` se calcule en unsigned int (16 bits sur AVR) : le
+      // `u` n'est pas decoratif, en signe on deborderait a 32 767.
+      uint16_t c16 = (uint16_t)m.c;
+      uint16_t num16 = (uint16_t)(2u * c16 + (uint16_t)m.rest);
+      uint16_t den16 = (uint16_t)den;
+      m.c -= num16 / den16;
+      m.rest = num16 % den16;
+    } else {
+      uint32_t num = 2 * m.c + m.rest;
+      m.c -= num / den;
+      m.rest = num % den;
+    }
     if (m.c < m.cmin) { m.c = m.cmin; m.rest = 0; }
   } else if (m.remaining <= m.ramp) {
-    uint32_t num = 2 * m.c + m.rest;
     uint32_t den = 4 * m.remaining - 1;       // remaining >= 1 ici
-    m.c += num / den;
-    m.rest = num % den;
+    if (m.c < SEUIL_16 && den < SEUIL_16) {
+      uint16_t c16 = (uint16_t)m.c;
+      uint16_t num16 = (uint16_t)(2u * c16 + (uint16_t)m.rest);
+      uint16_t den16 = (uint16_t)den;
+      m.c += num16 / den16;
+      m.rest = num16 % den16;
+    } else {
+      uint32_t num = 2 * m.c + m.rest;
+      m.c += num / den;
+      m.rest = num % den;
+    }
   } else {
     m.c = m.cmin;
     m.rest = 0;
   }
 }
 
+// En TROIS temps : qui est du, une seule impulsion groupee, puis la
+// comptabilite. C'est l'ordre qui compte, pas le contenu.
 static void serviceJog() {
   uint32_t now = micros();
+
+  // 1. QUI est du. On decide sans rien emettre : tous les axes dus
+  //    sont ainsi juges sur le MEME `now`.
+  uint8_t masque = 0;
   for (uint8_t i = 0; i < 3; i++) {
     JogMove &m = jog[i];
     if (!m.active) continue;
     if ((int32_t)(now - m.nextStepUs) < 0) continue;
+    masque |= STEP_BIT[i];
+  }
+  if (masque == 0) return;
 
-    pulseJog(i);
+  // 2. UNE seule ecriture : les impulsions partent ensemble, et le
+  //    cout ne depend plus du nombre d'axes.
+  //
+  //    Lecture-modification-ecriture non atomique. Dans jog_3axes rien
+  //    d'autre n'ecrit PORTD ; ICI l'interruption de Timer1 le fait.
+  //    C'est sans danger parce que les deux ne tournent jamais
+  //    ensemble -- le jog n'est accepte qu'en IDLE ou READY, l'ISR
+  //    n'emet qu'en RUNNING -- mais c'est une garantie d'ETAT, pas de
+  //    code. Autoriser un jour un jog pendant une trajectoire
+  //    demanderait de passer ces trois lignes sous cli().
+  PORTD |= masque;
+  delayMicroseconds(2);            // A4988 : 1 us minimum
+  PORTD = (uint8_t)(PORTD & ~masque);
+
+  // 3. La comptabilite APRES coup. Elle coute toujours son temps, mais
+  //    elle ne retarde plus aucune impulsion : elles sont deja parties.
+  for (uint8_t i = 0; i < 3; i++) {
+    if (!(masque & STEP_BIT[i])) continue;
+    JogMove &m = jog[i];
     m.remaining--;
     if (m.remaining == 0) {
       m.active = false;

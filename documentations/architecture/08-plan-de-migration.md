@@ -170,7 +170,7 @@ delta sim configs/delta_v1.yaml
 2. **Le viewer est une seconde porte d'entrée de la configuration.** `set_param` aurait pu écrire dans le modèle sans repasser par la validation pydantic. Il repasse par elle, via une liste blanche : une géométrie incohérente est refusée à la souris comme elle l'est dans le YAML.
 3. **Il faut afficher l'enveloppe *atteignable*, pas seulement le cylindre déclaré.** Ce n'était pas prévu. C'est pourtant ce qui rend le placement d'un point compréhensible : on voit d'un coup ce que le cylindre conservateur nous interdit.
 
-Volontairement **sans** modèle CAO ni drag 3D à cette étape : le viewer procédural est utilisable, il ne dépend d'aucune réponse à Q7, et il sert de secours permanent quand un modèle est absent ou faux. Le pilotage du robot depuis le viewer (`robot_cmd`) répond un refus explicite qui dit pourquoi et par où passer en attendant (`delta run --fake`) — un bouton mort coûte plus cher qu'un refus argumenté.
+Volontairement **sans** modèle CAO ni drag 3D à cette étape : le viewer procédural est utilisable, il ne dépend d'aucune réponse à Q7, et il sert de secours permanent quand un modèle est absent ou faux. Le pilotage du robot depuis le viewer (`robot_cmd`) répondait alors un refus explicite qui disait pourquoi et par où passer en attendant (`delta run --fake`) — un bouton mort coûte plus cher qu'un refus argumenté. **Il est câblé depuis le 2026-09-04** (étape 7, tâche 14.6).
 
 ---
 
@@ -186,7 +186,7 @@ Volontairement **sans** modèle CAO ni drag 3D à cette étape : le viewer proc�
 | ~~`tools/convert_cad.py` : STEP → GLB via `cadquery`~~ — **inutile (Q7)** : Onshape exporte du GLTF directement |
 | Bascule procédural ↔ CAO dans l'interface |
 
-**Q7 tranchée (2026-08-08) :** modèle exporté par pièce mobile sous Onshape (GLTF direct, sans passage par STEP), mais **la phase 4 (CAO) reste entièrement en « todo »** — le modèle n'existe pas encore, un bras sera dessiné et exporté en premier pour valider le pipeline avant duplication ×3. Le drag 3D, lui, ne dépend de rien et peut se faire dès l'étape 5 s'il manque.
+**Q7 tranchée (2026-08-08) :** modèle exporté par pièce mobile sous Onshape (GLTF direct, sans passage par STEP). Il était alors écrit ici que « la phase 4 reste entièrement en todo » — **ce n'est plus vrai depuis le 2026-09-04** : la CAO a été faite, les pièces fabriquées et la machine assemblée (tâches 4.2 à 4.5, 4.8). Ce qui manque n'est donc plus la conception mais **l'export** : le modèle vit sous Onshape et aucun `.glb` n'a été sorti, ce qui suffit à tenir cette étape et la tâche 14.5 bloquées. Le drag 3D, lui, ne dépend de rien et peut se faire à tout moment.
 
 ---
 
@@ -194,7 +194,11 @@ Volontairement **sans** modèle CAO ni drag 3D à cette étape : le viewer proc�
 
 **Objectif :** rejouer une trajectoire simulée sur la machine (tâche 8.4).
 
-⚠️ **Bloqué par la phase 7** (firmware multi-axes), entièrement en « todo ». Le côté PC sera prêt depuis l'étape 4.
+✅ **Fait le 2026-09-03.** Le verrou était le firmware multi-axes ; il est levé par `Firmware/segment_3axes` 0.7 (SEGMENT/START, buffer de 32, Bresenham 3D sur interruption Timer1). Le pick-and-place de référence tourne sur la machine assemblée, monté progressivement jusqu'à la **vitesse pleine**.
+
+> **La procédure réelle ne passe pas par `delta run`.** Ouvrir un port série fait basculer DTR, donc redémarre l'Uno, donc relâche les moteurs — et `--zero-here` déclarerait alors l'origine sur des bras déjà affaissés. Le contournement habituel (`dtr = False` posé avant `open()`) **ne marche pas sur cette carte** : elle répond `BOOT` dans les deux cas, vérifié le 2026-09-03. La seule séquence sûre garde le port ouvert du début à la fin — `tools/jog_console.py` : se garer au jog, `z` pour poser l'origine, puis `traj [v]`. `delta run --zero-here` ne redeviendra utilisable que le jour où le relâchement des moteurs ne déplacera plus les bras, ou avec des fins de course (7.5).
+
+✅ **Depuis le 2026-09-04, cette séquence se fait aussi à la souris** (tâche 14.6). `delta sim` ouvre le viewer, le panneau **Robot** tient toute la séance dans une seule ouverture de port : connecter → moteurs → jog → déclarer l'origine → envoyer. La contrainte n'a pas disparu, elle a été prise au sérieux dans la conception : le pilote (`delta/server/pilot.py`) vit sur le processus, pas sur l'onglet, et le jog est dans le navigateur précisément pour qu'on n'ait pas à en sortir. `jog_console` reste le chemin sans navigateur.
 
 Ordre de mise en service, en reprenant les tâches 9.x :
 
@@ -234,12 +238,12 @@ Ordre de mise en service, en reprenant les tâches 9.x :
 | 3 | trajectoires avec vitesses ✅ | 2, **Q2** | **1.7** ✅ |
 | 4 | pilotage testé sans matériel ✅ | 3 | **8.1, 8.2, 8.3** ✅ |
 | 5 | viewer utilisable ✅ | 3 | — |
-| 6 | drag 3D + CAO | 5, **Q7**, **phase 4** | — |
-| 7 | robot réel | 4, **phase 7** | **8.4, 9.x** |
+| 6 | drag 3D + CAO | 5, **Q7**, **export GLTF (4.7)** | — |
+| 7 | robot réel ✅ | 4, **phase 7** | **8.4** ✅, **14.6** ✅, 9.x |
 
 **Les étapes 1 à 5 sont parcourues.** Aucune ne demandait de matériel, de CAO ni de firmware, et toutes sont faites : les tâches **1.7, 1.8, 8.1, 8.2 et 8.3** sont closes. **Tout ce qui pouvait être écrit sans le reste du projet l'est désormais** — la suite du logiciel dépend de quelque chose d'extérieur à lui :
 
-- l'**étape 6** (drag 3D + CAO) attend un modèle GLTF, donc la phase 4. Sa moitié « drag 3D », elle, ne dépend de rien et peut être faite à tout moment ;
-- l'**étape 7** (robot réel) attend le firmware 3 axes, donc la phase 7.
+- l'**étape 6** (drag 3D + CAO) attend un modèle GLTF. Depuis le 2026-09-04 ce n'est plus la CAO qui manque — la machine est assemblée — mais son **export** par pièce mobile (tâche 4.7). Sa moitié « drag 3D » ne dépend toujours de rien et peut être faite à tout moment ;
+- l'**étape 7** (robot réel) attendait le firmware 3 axes : **le verrou a sauté le 2026-09-03** (`Firmware/segment_3axes` 0.7), 8.4 et 14.6 sont faites. Ce qui reste sous cette étape est de la mise en service (9.x), pas du logiciel.
 
 **Q2 (accélération) est désormais tranchée** (9 000 °/s², note [3.11](../notes/3.11-acceleration-max-sous-charge.md)) — l'étape 3, menée avec la valeur d'attente, est confirmée sans recalcul (la mesure reste largement au-dessus du seuil de refus de ~830 °/s² identifié à l'implémentation).
